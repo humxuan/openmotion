@@ -43,7 +43,7 @@ export function useExploreTemplates(category: string | undefined, locale: string
     if (covered) query.set('covered', 'true');
     if (search) query.set('query', search);
     motionApi<TemplatePage>('/template-catalog?' + query, {
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]),
     }).then(page => {
       if (!Array.isArray(page.items)) throw new Error('Invalid template page');
       if (controller.signal.aborted) return;

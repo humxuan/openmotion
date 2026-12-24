@@ -11,6 +11,7 @@
     "dev": "npm run build:studio && node --env-file=.env.development --experimental-strip-types src/entrypoints/api.ts",
     "studio:dev": "vite --config studio/vite.dev.config.ts",
     "start": "node --experimental-strip-types src/entrypoints/api.ts",
+    "start:local": "node --env-file-if-exists=.env.local --experimental-strip-types src/entrypoints/api.ts",
     "worker:media": "WORKER_ROLE=media node --experimental-strip-types src/entrypoints/worker.ts",
     "worker:render": "WORKER_ROLE=render node --experimental-strip-types src/entrypoints/worker.ts",
     "catalog:sync": "node --experimental-strip-types scripts/sync-catalog-cas.ts",

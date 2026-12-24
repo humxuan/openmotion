@@ -46,7 +46,7 @@ export async function loadCoveredTemplates(
     const query = new URLSearchParams({ category: 'all', limit: String(offset === 0 ? firstPageSize : 60), offset: String(offset), locale });
     if (covered) query.set('covered', 'true');
     const page = await motionApi<TemplatePage>(`/template-catalog?${query}`, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
     });
     signal.throwIfAborted();
     if (!Array.isArray(page.items)) throw new Error('Invalid catalogue');

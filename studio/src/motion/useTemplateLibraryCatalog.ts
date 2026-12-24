@@ -67,7 +67,7 @@ export function useTemplateLibraryCatalog(locale: string, open: boolean, progres
       pending = true;
       try {
         const page = await motionApi<TemplatePage>(`/template-catalog?limit=1&locale=${encodeURIComponent(locale)}`, {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
         });
         if (signal.aborted) return;
         if (isColdTemplatePage(page) || page.catalogVersion !== complete?.catalogVersion) {
