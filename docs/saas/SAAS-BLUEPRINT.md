@@ -4,6 +4,7 @@
 >
 > 适用仓库：`D:\php\openmotion`（origin: `humxuan/openmotion`，基线 `f73f80b6`，2026-12-24）
 > 文档日期：2026-12-25
+> 修订：2026-12-25 补齐数据模型/契约、账号通知、成本熔断、国内合规与运维落地缺口（见各节标注）
 > 读者：后端 / 前端 / 运维 / 产品
 > 用法：第 9 节是施工顺序，第 8 节是文件级改动清单，第 5–7 节是契约，直接照此拆任务。
 
@@ -23,6 +24,8 @@
    - 4.5 支付：微信支付 + 支付宝
    - 4.6 存储、渲染、队列与部署
    - 4.7 品牌、内容、外链与遥测
+   - 4.8 账号、邀请与邮件通知
+   - 4.9 成本控制、配额与熔断
 5. 数据模型（新增表）
 6. API 设计
 7. 配置项
@@ -31,9 +34,12 @@
 10. 测试与验收
 11. 安全、合规与运营准备
 12. 风险与待决策项
+13. 上游同步与 fork 演进策略
 附录 A 渠道接口速查（火山引擎为主）
 附录 B 状态机与错误码
 附录 C 现有代码索引
+附录 D 默认模型预设
+附录 E Drizzle schema 骨架（0006~0008）
 
 ---
 
@@ -237,7 +243,7 @@ export interface MediaProviderAdapter {
 
 #### 4.2.4 密钥管理
 
-- 平台密钥：环境变量或 `platform_provider_configs` 表（加密存储）。
+- 平台密钥：环境变量或 `provider_credentials` 表（`workspace_id IS NULL` 表示平台配置，加密存储）。
 - 租户 BYOK：`provider_credentials` 表按 `workspace_id` 隔离；密文用 AES-256-GCM（`PROVIDER_ENCRYPTION_KEY`，32 字节 base64，支持轮换版本号）；接口只返回尾号（如 `sk-...a1b2`）与状态，不返回明文。
 - 禁止把 key 写入日志、错误消息、MCP 工具返回（沿现有脱敏思路）；MCP 工具不暴露任何密钥端点。
 
@@ -293,6 +299,12 @@ OpenMotion 不自带对话 Agent（现有 `/motion-api/sessions` 只管会话与
 - 取消：用户取消先中止 LLM 流，再释放 hold、置 run `cancelled`，保留已生成文件。
 - 生成内容审核：文本走渠道内容安全或本地敏感词/审核接口；图片/视频可在下载后调用审核服务（异步审核，命中则标记并禁止导出/分享）。
 
+#### 4.3.5 服务间身份与事件留存
+
+- agent worker / worker-media 调用 api 内部能力时使用 `SERVICE_TOKEN`（JWT，含 `role=service`、`workspaceId`、`exp`），api 侧 `requireService` 中间件校验；令牌不暴露给浏览器，按服务轮换。
+- `ToolDispatcher` 以“服务身份 + 受限 `workspaceId/projectId`”执行，工具内部再二次校验租户边界；Agent 输出不得越权到其他 workspace。
+- `agent_run_steps` 建议保留关键步骤（step_index、类型、tool、入参摘要、结果摘要、tokens、耗时），供回看与审计；原始流事件按内容体量存对象存储、保留 7 天，`agent_runs` 汇总永久保留。
+
 ### 4.4 计费、额度与权益
 
 #### 4.4.1 概念模型
@@ -318,13 +330,13 @@ OpenMotion 不自带对话 Agent（现有 `/motion-api/sessions` 只管会话与
 #### 4.4.3 账本不变量
 
 1. 任一 `workspace` 的 `credit_ledger` 合计（含 `credit_lots.remaining`）不得为负（例外：`allow_negative` 的欠费标记，仅展示用）。
-2. 每笔流水有唯一 `idempotency_key`；`balance_after` 按账户串行更新（事务内 `SELECT ... FOR UPDATE` 或对 `workspace_billing_accounts` 行加锁）。
+2. 每笔流水有唯一 `idempotency_key`；`balance_after` 按账户串行更新（事务内 `SELECT ... FOR UPDATE` 或对 `billing_accounts` 行加锁）。
 3. 已支付订单的履约与积分发放、订阅激活在**同一事务**完成；回调只触发一次 `fulfill(orderId)`。
 4. 退款按剩余未使用部分/人工审批策略；退款成功后生成负向流水（或回收对应批次），订阅退款同步降级/取消。
 
 #### 4.4.4 权益（entitlements）校验点
 
-- 模型可用集合：`plan_features.allowed_models` 或 `model_catalog.min_plan`。
+- 模型可用集合：`plans.features.allowed_models`（套餐）或 `model_catalog.min_plan`（模型侧门槛）。
 - 并发/频率：网关/队列入口 `assertEntitlement`。
 - 上限：视频时长、导出分辨率（Studio 已有分辨率 gate 逻辑，改造为本地权益接口而非云端文案）。
 - 用尽提示：后端返回 `insufficient_credits` / `plan_limit_exceeded`，Studio 弹窗走本地（改造 `EntitlementModalHost`、`entitlementModalBus`、`accountOffer.ts` 数据来源）。
@@ -334,6 +346,15 @@ OpenMotion 不自带对话 Agent（现有 `/motion-api/sessions` 只管会话与
 
 - 支付失败/续费过期：宽限期（默认 7 天，可配）保留只读与下载，禁止新生成与导出；宽限结束降级 Free。
 - 负余额或异常用量：管理员可冻结 workspace（`workspaces.status` 新增字段），所有生成入口拒绝并提示。
+
+#### 4.4.6 试用、席位与按比例折算（proration）
+
+- **试用**：`plans.trial_days > 0` 时首次订阅可进入 `trialing` 并发放 `trial_credits`；试用期不计订阅费，到期转 `active`（需支付续费订单）或降级 Free。
+- **席位**：以 `plans.seat_price_cny_minor` 计价，`subscriptions.seats ≥ plans.included_seats`；增减席位生成 `payment_orders(purpose='seats')` 补差/退差订单，明细落 `payment_order_items`。
+- **升级（同周期）立即生效**：补差 = `round(剩余天数 / 周期天数 × (新周期价 − 旧周期价))`，按分向下取整。
+- **降级**默认期末生效（`cancel_at_period_end=true`），当期不退款；立即降级需人工审批并按 4.5.5 退款策略处理。
+- **续费**：新周期 `payment_order(subscription)` 支付成功 → 延长 `current_period_end` + 发放周期赠分（幂等）。
+- 周期时区统一 `Asia/Shanghai`；账单日、渠道对账单日期均按北京时间计算。
 
 ### 4.5 支付：微信支付 + 支付宝
 
@@ -379,7 +400,7 @@ export type PaymentNotifyEvent =
 - 关单：`POST /v3/pay/transactions/out-trade-no/{out_trade_no}/close`。
 - 退款：`POST /v3/refund/domestic/refunds`；退款结果回调事件 `REFUND.SUCCESS / REFUND.FAIL`；查询 `GET /v3/refund/domestic/refunds/{out_refund_no}`。
 - 账单：`GET /v3/bill/tradebill?bill_date=YYYY-MM-DD&bill_type=ALL`（申请后下载 `download_url`，校验摘要）；`GET /v3/bill/fundflowbill`。
-- 回调验签：`Wechatpay-Signature / Wechatpay-Timestamp / Wechatpay-Nonce / Wechatpay-Serial` → 用平台公钥/平台证书验签（`timestamp` 与服务器时间偏差 ≤ 5 分钟，防重放）；`event.resource` 用 APIv3 key 做 AES-256-GCM 解密；按 `event.id` 幂等落 `payment_notifications`；成功返回 HTTP 200 `{"code":"SUCCESS","message":"成功"}`；失败返回 4xx/5xx 让微信重试。
+- 回调验签：`Wechatpay-Signature / Wechatpay-Timestamp / Wechatpay-Nonce / Wechatpay-Serial` → 用平台公钥/平台证书验签（`timestamp` 与服务器时间偏差 ≤ 5 分钟，防重放）；`event.resource` 用 APIv3 key 做 AES-256-GCM 解密；按 `event.id` 幂等落 `payment_events`；成功返回 HTTP 200 `{"code":"SUCCESS","message":"成功"}`；失败返回 4xx/5xx 让微信重试。
 - 证书与密钥轮换：支持双 key/双证书过渡；平台公钥/证书定期拉取或手工配置。
 
 #### 4.5.3 支付宝（公钥/公钥证书模式，推荐证书模式）
@@ -425,7 +446,7 @@ fulfilled ──发起退款──▶ refunding ──▶ refunded(全额/部分
   - 与 `payment_orders`（成功/退款）逐笔比对：金额、商户号、订单号、状态、时间；
   - 差异写入 `reconcile_diffs`（新增表）并告警（内部通知/管理后台）；
   - 平台侧无记录但渠道已收款 → 告警并支持人工补单履约；平台有记录但渠道无 → 标记风险订单，禁止履约/结算。
-- 幂等回放：对历史 `payment_notifications` 可重放校验（仅校验，不重复履约）。
+- 幂等回放：对历史 `payment_events` 可重放校验（仅校验，不重复履约）。
 
 #### 4.5.7 订阅与续费
 
@@ -446,6 +467,9 @@ fulfilled ──发起退款──▶ refunding ──▶ refunded(全额/部分
 - K8s：`deploy/k8s` 增加 `worker-agent-deployment.yaml` 与 HPA；渲染 worker 单独节点池（Chromium 吃内存）。
 - 对象存储桶与 CDN 使用自有域名；现有 `S3_PUBLIC_ENDPOINT` 与 `PREVIEW_PUBLIC_ORIGIN` 配置保留。
 - 备份：PostgreSQL 每日全量 + WAL/PITR（至少 7 天），对象存储跨区/版本化；账本与订单表纳入核心备份。
+- 备份目标（建议）：RPO ≤ 24h（核心账本靠 WAL/PITR 可到 ≤ 15min），RTO ≤ 4h；每季度恢复演练并留记录。
+- 可观测性：指标（Prometheus）、日志（Loki/ELK）、分布式追踪、错误上报（Sentry）与告警通道（邮件/IM）；关键业务指标面板见第 11 节。
+- 升级与停机：滚动发布 + 数据库迁移 expand/contract（先兼容后清理）；agent/render 长任务收到 SIGTERM 时停止拉新任务、等待运行中任务收尾（drain），超时后落 `outcomeUnknown` 并可重提。
 - 渲染出站与媒体生成出站分开网络策略：worker-render 禁止访问模型渠道，仅允许 S3 与内部；API 只允许 OIDC/支付/渠道域名白名单。
 
 ### 4.7 品牌、内容、外链与遥测
@@ -455,6 +479,21 @@ fulfilled ──发起退款──▶ refunding ──▶ refunded(全额/部分
 - 模板与素材：`catalog-sync` 从本地 `template-library/` 导入自有 S3；删除 `releases.open-design.ai` / `r.open-design.ai` 的 host 白名单与默认 catalog URL。
 - Studio 中所有 OpenDesign 营销/升级/促销组件（`accountOffer.ts`、`EntitlementPromoModal`、`CutoverNotice`、`googleOneTap`、`DesktopUpdatePrompt`、`blackFriday*`、`Magi2LaunchModal`、`webAttribution` 等）：删除或改为自有计费中心入口。
 - 遥测：`OPENMOTION_TRACERT_*`、`OPENMOTION_POSTHOG_*` 默认关闭；如需保留分析，接自建 PostHog 或自有采集，保留用户同意开关。
+
+### 4.8 账号、邀请与邮件通知
+
+- **注册/登录闭环由自建 IdP 承担**：邮箱验证、找回密码、账号注销在 Keycloak/Authentik 内完成；应用侧仅在首次登录建档并绑定 `users.subject ↔ IdP sub`，不重复实现密码体系。
+- **邀请**：`invitations` 落库后发邮件（链接带一次性 token，`token_hash` 入库，`expires_at` 默认 7 天）；接受邀请须已登录且邮箱匹配，重复使用失效。
+- **邮件通道**：统一 `src/notifications/mailer.ts`，模板化主题（邀请、支付成功、续费提醒、额度不足、退款、积分到期），走可配置 SMTP/邮件服务商（`SMTP_*`）；发送走 outbox 表 + 重试队列，与业务事务解耦（不在事务内直接发信）；发件域需配置 SPF/DKIM/DMARC。
+- **站内通知中心**：`notifications` 表（workspace_id/user_id/type/payload/read_at），前端铃铛入口；邮件与站内信受 `notification_preferences` 控制（用户可退订非事务性通知）。
+- **验证码/机器人防护**：注册、支付下单、敏感高频操作接图形验证码（provider 可配），与限流叠加。
+
+### 4.9 成本控制、配额与熔断
+
+- **供应商成本硬上限**：`billing_accounts.spend_cap_minor`（每 workspace 每周期）+ 平台全局日/月上限（`PROVIDER_DAILY_SPEND_CAP_MINOR` 等）；用量累计到阈值即拒绝新提交并告警，未超不拦。
+- **急停开关**：`PROVIDER_KILL_SWITCH=1` 或按 provider / job 类型关闭，立即停止向渠道提交新任务（已提交任务仍收尾），用于账单异常或渠道故障。
+- **配额分层**：渠道配额与内部并发上限分离；`model_catalog` + `plans.features.max_concurrency` 双层校验；渠道配额申请/提升列入 P4 运维清单。
+- **告警**：成本接近上限、单 run 成本异常、渠道错误率突增 → 邮件/IM 通知，并写 `audit_logs`。
 
 ---
 
@@ -469,16 +508,34 @@ CREATE TABLE plans (
   code text UNIQUE NOT NULL,               -- free / starter / pro / team
   name text NOT NULL,
   description text,
-  price_cny_minor int NOT NULL,            -- 月价（分）；年价用 plan_prices 或 billing_cycle 折扣
-  yearly_price_cny_minor int,
+  price_cny_minor int NOT NULL,            -- 一个计费周期(period)的价格（分）；period=month 时为月价
+  yearly_price_cny_minor int,              -- 年付总价（可选覆盖；为空则按折扣策略计算）
   currency text NOT NULL DEFAULT 'CNY',
   period text NOT NULL CHECK (period IN ('month','year')),
   included_seats int NOT NULL DEFAULT 1,
+  seat_price_cny_minor int NOT NULL DEFAULT 0,   -- 超出 included_seats 的每席位/周期单价（分），席位补差订单据此计价
   monthly_credits bigint NOT NULL DEFAULT 0,
-  features jsonb NOT NULL DEFAULT '{}',    -- allowed_models, max_resolution, max_concurrency, export_formats...
-  refund_policy jsonb NOT NULL DEFAULT '{}',
+  trial_days int NOT NULL DEFAULT 0,             -- 试用时长；0=无试用
+  trial_credits bigint NOT NULL DEFAULT 0,       -- 试用一次性赠送积分（微积分）
+  features jsonb NOT NULL DEFAULT '{}',          -- allowed_models, max_resolution, max_concurrency, export_formats, allowed_tools
+  refund_policy jsonb NOT NULL DEFAULT '{}',    -- 结构化退款规则（见 4.5.5），不写死代码
   active boolean NOT NULL DEFAULT true,
   sort_order int NOT NULL DEFAULT 0
+);
+
+-- 积分包（一次性购买；区别于套餐）
+CREATE TABLE credit_packs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  code text UNIQUE NOT NULL,              -- pack_1k / pack_5k ...
+  name text NOT NULL,
+  credits bigint NOT NULL CHECK (credits > 0),   -- 到账积分（微积分）
+  bonus_credits bigint NOT NULL DEFAULT 0,       -- 赠送积分（微积分）
+  price_cny_minor int NOT NULL CHECK (price_cny_minor > 0),
+  currency text NOT NULL DEFAULT 'CNY',
+  valid_days int,                         -- 购买后有效期天数；NULL=永不过期
+  active boolean NOT NULL DEFAULT true,
+  sort_order int NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- 订阅
@@ -517,12 +574,27 @@ CREATE TABLE payment_orders (
   pay_payload jsonb,                       -- 二维码/跳转 URL/JSAPI 参数，敏感字段不入库
   expires_at timestamptz NOT NULL,
   paid_at timestamptz,
-  fulfill_ref text,                        -- 关联 subscription_id / credit_lot_id
+  fulfill_ref text,                        -- 摘要引用；权威履约对象见 payment_order_items
   metadata jsonb NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_payment_orders_ws ON payment_orders(workspace_id, created_at DESC);
+
+-- 订单明细（一单可含多履约对象：订阅 + 赠分批次 / 多个积分包 / 席位补差）
+CREATE TABLE payment_order_items (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id uuid NOT NULL REFERENCES payment_orders(id) ON DELETE CASCADE,
+  item_type text NOT NULL CHECK (item_type IN ('subscription','credits','seats')),
+  plan_id uuid REFERENCES plans(id),
+  pack_id uuid REFERENCES credit_packs(id),
+  seats int,
+  quantity int NOT NULL DEFAULT 1,
+  amount_minor int NOT NULL CHECK (amount_minor >= 0),  -- 该明细金额（分）；各明细合计应等于订单 amount_minor
+  metadata jsonb NOT NULL DEFAULT '{}',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX idx_payment_order_items_order ON payment_order_items(order_id);
 
 -- 支付回调/事件去重
 CREATE TABLE payment_events (
@@ -560,11 +632,13 @@ CREATE TABLE credit_lots (
   amount bigint NOT NULL CHECK (amount > 0),      -- 微积分（1 积分=1e6）
   remaining bigint NOT NULL CHECK (remaining >= 0),
   expires_at timestamptz,
+  expiry_notified_at timestamptz,                 -- 到期前提醒已发送时间（防重复提醒）
   order_id uuid REFERENCES payment_orders(id),
   metadata jsonb NOT NULL DEFAULT '{}',
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_credit_lots_ws_remaining ON credit_lots(workspace_id, remaining, expires_at);
+CREATE INDEX idx_credit_lots_expiry ON credit_lots(expires_at) WHERE remaining > 0;
 
 -- 积分流水（credit_ledger）— 唯一真相来源
 CREATE TABLE credit_ledger (
@@ -587,6 +661,9 @@ CREATE TABLE billing_accounts (
   balance bigint NOT NULL DEFAULT 0,       -- 可用余额（微积分）
   held bigint NOT NULL DEFAULT 0,          -- 冻结中
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','grace','restricted','closed')),
+  spend_cap_minor bigint,                  -- 每周期供应商成本硬上限（分）；NULL=用平台默认
+  spend_used_minor bigint NOT NULL DEFAULT 0,  -- 本周期累计成本（分），用于熔断
+  spend_period_start timestamptz,          -- 成本周期起点（对账/重置用）
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -623,6 +700,27 @@ CREATE TABLE usage_holds (
   expires_at timestamptz NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- 模型目录（路由与展示的唯一权威；静态种子可刷新，DB 为准）
+CREATE TABLE model_catalog (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider text NOT NULL,                 -- volcengine / aliyun / deepseek / minimax / kling / openai-compatible / self-hosted
+  model_id text NOT NULL,                 -- 渠道原生模型 ID 或推理接入点 ep-...
+  display_name text NOT NULL,
+  modalities text[] NOT NULL DEFAULT '{}',-- llm/image/video/audio/asr/tts
+  capabilities jsonb NOT NULL DEFAULT '{}',-- vision/edit/first_frame/max_ref_images/max_duration/resolution/tool_call
+  enabled boolean NOT NULL DEFAULT true,
+  is_default boolean NOT NULL DEFAULT false,
+  min_plan text,                          -- 最低可用套餐 code；空=全部
+  input_price_credits numeric(20,6) NOT NULL DEFAULT 0,   -- 每单位微积分（冗余展示，权威在 pricing_catalog）
+  output_price_credits numeric(20,6) NOT NULL DEFAULT 0,
+  unit text,
+  source text NOT NULL DEFAULT 'seed' CHECK (source IN ('seed','discovered','manual')),
+  verified boolean NOT NULL DEFAULT false, -- 是否已在自有账号实测可用
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (provider, model_id)
+);
+CREATE INDEX idx_model_catalog_enabled ON model_catalog(enabled, provider);
 
 -- 渠道定价/定价目录
 CREATE TABLE pricing_catalog (
@@ -725,7 +823,7 @@ CREATE TABLE reconcile_diffs (
 ALTER TABLE workspaces ADD COLUMN status text NOT NULL DEFAULT 'active'; -- active / suspended
 ```
 
-> 迁移约定：放到 `src/db/migrations/`（如 `0006_saas_foundation.sql`），保持现有 `src/db/migrate.ts` 的顺序执行；不要修改现有迁移文件。
+> 迁移约定：放到 `src/db/migrations/`，保持现有 `src/db/migrate.ts` 的顺序执行；不要修改现有迁移文件。按阶段拆成多个迁移（如 `0006_saas_billing.sql`、`0007_saas_agent.sql`、`0008_saas_notifications.sql`），每个迁移都需满足滚动升级的 expand/contract 兼容（先加列/表，后删旧列），避免与上游 rebase 冲突。
 
 ---
 
@@ -735,11 +833,14 @@ ALTER TABLE workspaces ADD COLUMN status text NOT NULL DEFAULT 'active'; -- acti
 
 ### 6.1 计费与订阅
 
+> 所有写接口（checkout / cancel / change / close）必须支持 `Idempotency-Key` 请求头，重复请求返回同一订单；前端传的金额一律忽略，以服务端 `payment_orders.amount_minor` 为准。
+
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/billing/plans` | 套餐列表（含价格、积分、功能） |
-| GET | `/billing/subscription` | 当前订阅、周期、席位、余额、冻结中 |
-| POST | `/billing/subscription/checkout` | 入参 `{ planCode, cycle, seats, provider:'wechat'|'alipay', scene }` → 创建订单、调渠道下单 → 返回 `{ orderId, pay }` |
+| GET | `/billing/plans` | 套餐列表（含价格、积分、功能、席位单价、试用配置） |
+| GET | `/billing/credit-packs` | 积分包列表（积分数、赠分、价格、有效期） |
+| GET | `/billing/subscription` | 当前订阅、周期、席位、余额、冻结中、本周期成本/上限 |
+| POST | `/billing/subscription/checkout` | 入参 `{ planCode, cycle, seats, provider:'wechat'|'alipay', scene, trial? }` → 创建订单（或试用）、调渠道下单 → 返回 `{ orderId, pay }` |
 | POST | `/billing/credits/checkout` | 入参 `{ packCode, provider, scene }` → 充值积分订单 |
 | GET | `/billing/orders/:id` | 订单状态与支付参数（用于前端轮询兜底） |
 | POST | `/billing/orders/:id/close` | 用户取消未支付订单 |
@@ -798,7 +899,11 @@ ALTER TABLE workspaces ADD COLUMN status text NOT NULL DEFAULT 'active'; -- acti
 # 模型网关
 MODEL_GATEWAY_MODE=own                 # own | mock（不再使用 opendesign）
 PROVIDER_ENCRYPTION_KEY=<base64 32B>   # 渠道密钥加密主密钥，支持 KEY_VERSION 轮换
+PROVIDER_ENCRYPTION_KEY_VERSION=1      # 当前主密钥版本号，配合 secret_key_version 轮换
 PROVIDER_ALLOWED_HOSTS=                # 自托管渠道内网地址白名单（逗号分隔）
+PROVIDER_DAILY_SPEND_CAP_MINOR=        # 平台全局每 workspace 每日供应商成本上限（分），空=不限
+PROVIDER_KILL_SWITCH=0                 # 1=全局急停，停止向渠道提交新任务
+MODEL_ROUTES_JSON=                     # 可选：默认路由覆盖（DB model_catalog.is_default 优先）
 VOLCENGINE_ARK_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
 VOLCENGINE_ARK_API_KEY=
 VOLCENGINE_SPEECH_APP_ID=              # 如需火山语音 TTS/ASR
@@ -818,6 +923,9 @@ BILLING_CURRENCY=CNY
 BILLING_GRACE_DAYS=7
 BILLING_DEFAULT_PLAN=free
 CREDIT_MICRO_PER_CREDIT=1000000
+BILLING_TIMEZONE=Asia/Shanghai         # 计费周期与对账日期时区
+BILLING_PRORATION_MODE=daily           # 升级/降级按天折算
+CREDIT_EXPIRY_REMIND_DAYS=7,3,1        # 积分到期前提醒天数
 # 可选：套餐赠送积分发放与过期策略
 CREDIT_PLAN_GRANT_ROLLOVER=false
 
@@ -847,12 +955,31 @@ AGENT_MAX_WALL_MS=900000
 AGENT_STEP_TIMEOUT_MS=120000
 AGENT_MAX_OUTPUT_TOKENS=8192
 AGENT_DEFAULT_MODEL=volcengine:doubao-seed-1-6   # 示例，按实际模型 ID
+AGENT_VISION_MODEL=volcengine:doubao-seed-1-6    # 视觉理解模型（可同主模型）
+AGENT_FALLBACK_CHAIN=deepseek:deepseek-v4-flash  # 降级链（逗号分隔）
+SERVICE_TOKEN=                         # worker 访问 api 的内部服务令牌（JWT 签名密钥或预签发 token）
+
+# 邮件 / 通知
+MAIL_PROVIDER=smtp                     # smtp | 第三方
+SMTP_HOST=
+SMTP_PORT=465
+SMTP_USER=
+SMTP_PASS=
+SMTP_SECURE=true
+SMTP_FROM=no-reply@example.com
+# 验证码
+CAPTCHA_PROVIDER=                      # 空=关闭；可选 turnstile / geetest / ...
+CAPTCHA_SITE_KEY=
+CAPTCHA_SECRET=
 
 # 内容与品牌
 SITE_NAME=YourMotion
 SITE_ORIGIN=https://www.example.com
 SITE_SUPPORT_EMAIL=support@example.com
+SITE_SUPPORT_PHONE=
+SITE_STATUS_URL=
 ICP_FILING_NUMBER=
+POLICE_FILING_NUMBER=
 MEDIA_PUBLIC_ORIGIN=https://cdn.example.com
 TEMPLATE_CATALOG_URL=https://cdn.example.com/openmotion/templates/catalog.json
 ```
@@ -898,11 +1025,16 @@ src/billing/
 src/routes/
   billing.ts  payments.ts  workspace-members.ts  admin.ts  agent.ts（或并入对应目录）
 src/db/schema/
-  billing.ts  providers.ts  invitations.ts  audit.ts  agent.ts
+  billing.ts  providers.ts  model-catalog.ts  credit-packs.ts  payment-order-items.ts
+  invitations.ts  audit.ts  agent.ts  notifications.ts
+src/notifications/
+  mailer.ts  templates/  outbox.ts
 src/db/migrations/
-  0006_saas_foundation.sql
+  0006_saas_billing.sql  0007_saas_agent.sql  0008_saas_notifications.sql
 scripts/
   sync-catalog-local.ts        从本地 template-library 导入自有 S3
+  expire-credits.ts            积分到期回收与到期前提醒扫表
+  renew-subscriptions.ts       续费提醒与宽限降级扫表
   export-events-cleanup.ts     （可选）Agent 事件与账单归档
 deploy/k8s/
   worker-agent-deployment.yaml
@@ -929,7 +1061,15 @@ deploy/k8s/
 | `scripts/sync-catalog-cas.ts`、`scripts/template-library.ts` | 移除 `releases.open-design.ai` / `r.open-design.ai` host 白名单与默认 URL |
 | `scripts/check-source-update.mjs`、`package.json` | 删除外部更新检查（`predev` 不再请求 GitHub） |
 | `deploy/docker-compose.yml`、`deploy/.env.example`、`deploy/k8s/*` | 新 env、agent worker、自有域名示例 |
+| `deploy/Dockerfile` | 新增 agent 运行目标或在同镜像用 `WORKER_ROLE=agent` 启动 `src/entrypoints/agent-worker.ts` |
 | `studio/src/motion/MediaGatewayContext.tsx`、`gatewayClient.ts` | 接自有网关状态与错误码 |
+| `src/auth/middleware.ts` | 新增 `requireAdmin`、`requireService`；Cookie 写接口补 CSRF/Origin 校验 |
+| `src/auth/routes.ts` | 邀请登录衔接；`/summary` 之外的账号字段改本地 |
+| `src/mcp/tool-dispatcher.ts` | 支持服务身份调用、限定 `workspaceId/projectId`；MCP 工具调用归属计费/权益上下文 |
+| `src/db/schema/auth.ts` | `workspaces` 增 `status`（active/suspended）；`users.planTier` 保留兼容、以 `subscriptions` 为准 |
+| `src/db/schema/index.ts` | 注册 `billing/providers/agent/notifications/invitations/audit` 新 schema |
+| `shared/cloud-features.ts` | SaaS 模式关闭 `localAgents`/云特性，接本地 billing 开关 |
+| Studio：新增 `studio/src/saas/` 适配层（Billing 页、套餐/积分购买、订单轮询、用量/流水、邀请成员、渠道 BYOK 表单） | 归并替换散落的 account/entitlement 组件入口，避免逐组件散改 |
 
 ### 8.3 删除 / 停用
 
@@ -996,12 +1136,15 @@ deploy/k8s/
 - [ ] **BILL-2** 账本服务：`grant / hold / settle / release / expire / refund / adjust`，幂等、行锁、余额同步；单元测试覆盖不变量。
 - [ ] **BILL-3** 计量接入：LLM（网关 usage）、媒体（`OwnModelGateway` 提交/结算）、渲染（worker-render 完成回调）、ASR/TTS；任务失败释放。
 - [ ] **BILL-4** 权益校验：模型白名单、并发、导出规格、额度不足错误；Studio 弹窗本地化。
+- [ ] **BILL-5** 试用/席位/按比例折算与积分到期回收提醒（4.4.6）；`credit_packs` 种子与购买链路。
+- [ ] **BILL-6** 成本熔断：`billing_accounts.spend_cap_minor` + `PROVIDER_*_SPEND_CAP` + 急停开关（4.9）。
 - [ ] **PAY-1** 支付抽象层 + 订单/事件/退款表与状态机；`out_trade_no` 生成；定时查单与补偿任务。
 - [ ] **PAY-2** 微信支付 APIv3：Native/JSAPI/H5 下单、回调验签解密、查单/关单/退款/回调、账单下载与对账。
 - [ ] **PAY-3** 支付宝：page/wap/precreate 下单、异步通知验签、查单/关单/退款、对账单下载与对账。
 - [ ] **PAY-4** 履约：订阅开通/续期/升降级（按剩余期折算）、积分包发放、席位变更；全部幂等。
 - [ ] **PAY-5** 退款与发票申请流程；管理后台（订单、退款、手动补额度、对账差异）。
 - [ ] **PAY-6** 对账脚本 + 告警（差异表/通知）、日切任务。
+- [ ] **PAY-7** 下单幂等（`Idempotency-Key`）与 CSRF/Origin 校验；订单明细 `payment_order_items` 与履约按明细执行。
 - [ ] **验收**：沙箱/小额真钱完成：注册 → 买套餐 → 获得积分 → 生成扣费 → 余额与流水一致 → 退款 → 积分回收；回调重放/金额篡改/伪造签名均被拒绝；渠道账单与本地订单日对账一致。
 
 ### P4 运营、合规与升级机制（持续）
@@ -1010,9 +1153,15 @@ deploy/k8s/
 - [ ] **OPS-2** 通知（邮件：邀请、支付成功、续费提醒、额度不足、退款）；模板与发送队列。
 - [ ] **OPS-3** 内容安全：文本/图片/视频审核接入；违规内容标记、禁止导出与分享；举报入口。
 - [ ] **OPS-4** 监控告警：接口 5xx、队列积压、渲染失败率、渠道错误率/耗时、支付异常、对账差异、余额冻结超时。
+- [ ] **OPS-5** 邮件基础设施：SMTP/服务商、模板、SPF/DKIM/DMARC、outbox 重试队列；站内通知中心与用户偏好。
+- [ ] **OPS-6** 账号支线：邮箱验证/找回/注销（IdP）、图形验证码、注册与支付下单风控。
+- [ ] **OPS-0** 可观测性栈落地：指标(Prometheus)+日志(Loki)+追踪+错误上报(Sentry) 与告警通道（对应第 11 节）。
 - [ ] **COMP-1** 用户协议、隐私政策、自动续费协议（如启用）、ICP 备案/公安备案、生成式 AI 合规评估与算法备案咨询。
 - [ ] **COMP-2** 数据导出与删除（注销）、日志留存期限、备份恢复演练、租户隔离测试。
+- [ ] **COMP-3** AI 生成内容标识：显式水印 + 隐式元数据，覆盖生成/下载/导出/分享（见第 11 节）。
+- [ ] **COMP-4** 等保 2.0 定级备案与测评、日志留存 ≥6 个月、个人信息保护影响评估(PIPIA)、数据出境结论（如适用）。
 - [ ] **UP-1** 上游同步演练：`git remote add upstream https://github.com/nexu-io/openmotion.git`；把补丁逐条 rebase；跑全套检查。
+- [ ] **DEP-1** 滚动升级与 DB 迁移 expand/contract、长任务（agent/render）优雅停机 drain、备份 RPO/RTO 与恢复演练排期、可观测性栈上线。
 - [ ] **验收**：一次完整的“合并上游新 tag → 跑回归 → 上线”演练成功；安全与合规检查清单通过。
 
 ---
@@ -1026,6 +1175,7 @@ deploy/k8s/
 - 端到端：新用户注册 → 购买积分/套餐 → Agent 复刻一条 10s 参考视频 → 导出 MP4 → 扣费流水核对 → 退款 → 降级。
 - 支付：回调重复投递 10 次仅履约一次；伪造签名、金额不符、非本商户订单全部拒绝；超时未支付关单；已关单后到账补履约策略。
 - 对账：构造缺失/金额不符/状态不符三类差异各 1 条，脚本能发现并落表。
+- 计费边界：下单 `Idempotency-Key` 重复提交仅生成一单；试用/席位/升级 proration 用固定向量验证；积分到期提醒与回收；`spend_cap_minor` 触发后拒绝新提交并告警；邮件 outbox 失败重试；AI 内容标识元数据写入导出文件。
 
 ### 10.2 手工验收清单（上线前必过）
 
@@ -1037,6 +1187,9 @@ deploy/k8s/
 - [ ] 渲染 worker 无模型渠道出网权限；API 无整库外泄面（管理接口需管理员角色 + 审计）。
 - [ ] 所有外链与品牌为自有；站点无 OpenDesign 升级/促销痕迹。
 - [ ] 备份恢复演练：PG 恢复 + 对象存储抽样恢复后，账本与订单一致。
+- [ ] 跨站写请求被 CSRF/Origin 校验拦截；图形验证码在注册/下单生效。
+- [ ] 导出的图片/视频带可见水印且元数据含 AI 生成标识；日志留存满足 ≥6 个月。
+- [ ] 供应商成本达上限后生成入口被拒绝且无新渠道扣费；急停开关生效。
 
 ### 10.3 升级回归命令（沿用仓库脚本）
 
@@ -1057,6 +1210,15 @@ npm run openapi:check
 
 - 企业营业执照、对公账户、法人信息；微信支付商户号（直连或服务商）与 APIv3 密钥/证书；支付宝开放平台应用与密钥（或公钥证书）；域名 + ICP 备案 + HTTPS 证书。
 - 若面向公众提供生成式 AI 服务：评估并按属地要求完成生成式人工智能服务备案/算法备案（按模型来源与部署方式判定）；提供内容审核、投诉举报、未成年人保护与日志留存机制。
+
+**国内合规（上线前必过）**
+
+- **AI 生成内容标识**：按《人工智能生成合成内容标识办法》对生成内容加**显式标识**（可见水印/文字提示）与**隐式标识**（文件元数据）；覆盖生成、下载、导出、分享全链路，并在用户协议中告知。
+- **网络安全等级保护（等保 2.0）**：按业务规模与属地完成定级备案与测评，整改留存。
+- **日志留存**：网络日志留存不少于 6 个月（《网络安全法》），范围含登录、操作、支付、模型调用；财务凭证按会计档案法定年限单独保存。
+- **个人信息保护**：完成个人信息保护影响评估（PIPIA），列明处理目的/范围/共享对象（OIDC、渠道、支付机构），落实单独同意场景（声纹/人脸等生物识别如启用）。
+- **数据出境**：默认国产渠道不涉及；若接 OpenAI / 境外 CDN / 境外自托管，需完成数据出境安全评估或订立标准合同后再上线，并在渠道配置中标注可用区域。
+- **未成年人保护**：明确年龄门槛、监护人同意与青少年模式（面向公众时）。
 
 **安全**
 
@@ -1093,6 +1255,22 @@ npm run openapi:check
 | 上游同步冲突 | 上游改动频繁；Studio 账号/模型设置组件改动大 | 严格 Patch Ledger；UI 侧尽量只改入口与数据源；每次同步跑回归 |
 | 发票自动化 | 电子发票平台接口需要资质与配置 | 先人工开票回填，量起来后接第三方开票服务 |
 | 版权与侵权投诉 | 用户上传参考视频可能侵权 | 用户协议、投诉下架通道、可追溯审计日志 |
+| AI 内容标识合规 | 《人工智能生成合成内容标识办法》对显式/隐式标识有强制要求 | 立项即设计水印+元数据链路，纳入导出门禁与测试 |
+| 等保与数据合规 | 等保 2.0、日志留存、PIPIA、数据出境可能被要求 | 上线前完成定级备案；境外渠道默认不启用 |
+
+---
+
+## 13. 上游同步与 fork 演进策略
+
+> 上游 `nexu-io/openmotion`（`main`）迭代活跃，fork 需持续同步。完整操作见 [`docs/saas/UPSTREAM_SYNC.md`](UPSTREAM_SYNC.md)，补丁台账见 [`docs/saas/PATCH_LEDGER.md`](PATCH_LEDGER.md)。
+
+- **分支模型**：`main` = 上游镜像（不放产品改动）；`saas` = 产品集成分支；feature 从 `saas` 切出、PR 回 `saas`；发布 tag 从 `saas` 打。
+- **同步方式**：每版 `git fetch upstream --tags && git merge upstream/main`（merge 共享分支，勿 rebase 已推送历史），冲突只在 `saas` 解一次；开启 `git config rerere.enabled true` 记忆解法。
+- **首次必做**：本仓库当前是**浅克隆**（`git rev-parse --is-shallow-repository` = true），先 `git fetch --unshallow` 补全历史，否则缺 merge base 会产生假冲突。
+- **降低冲突面（硬约束）**：新增优先于修改、禁用优先于删除、扩展点优先于改签名、配置分文件（`config.saas.ts`）、迁移独立（`src/db/migrations-saas/`）、Studio 收敛到 `studio/src/saas/` 适配层；所有对上游文件的改动登记 `PATCH_LEDGER.md`。
+- **迁移解耦**：`runMigrations` 已支持 `migrationsFolder`，SaaS 迁移与上游 `src/db/migrations` 各走独立目录/`_journal.json`，永不撞号。
+- **演进目标**：补丁面收敛后为“可控升级”；长期可向 SaaS 独立服务（BFF）方向演进，把升级降为“换上游版本”。
+- **诚实边界**：按本蓝图当前补丁面（8.2 改 20+ 文件、8.3 删一批）原样落地**做不到自动升级**；执行本节收紧规则后才可达“可控升级”。
 
 ---
 
@@ -1264,3 +1442,467 @@ npm run openapi:check
 - `AGENT_DEFAULT_MODEL` 默认取 `volcengine:doubao-seed-1-6`；`AGENT_VISION_MODEL` 取其同值；`AGENT_FALLBACK_CHAIN` 默认 `deepseek:deepseek-v4-flash`。
 
 > 验证清单：拿到方舟测试 Key 后，逐个跑通「`doubao-seed-1-6` 流式 + 工具调用 + 图片输入」「`doubao-seedream-3-0-t2i-250415` 出图」「`doubao-seedance-2-5-260628` 提交/轮询/下载」；把实测结果回填到 `model-presets.example.json` 的 `verified` 与 `status`，并同步进 `pricing_catalog`。
+
+---
+
+## 附录 E Drizzle schema 骨架（落地到 `src/db/schema/`，由 drizzle-kit 生成 0006~0008）
+
+> 仓库使用 Drizzle ORM + drizzle-kit：`src/db/schema/*.ts` 是唯一真相，`npm run db:generate`（`drizzle-kit generate`）据此生成 `src/db/migrations/0006~0008_*.sql` 与 `meta/_journal.json`，再由 `npm run db:migrate` 应用。**不要手写 SQL 迁移**。
+>
+> 迁移编号映射（按阶段拆分，符合第 5 节末尾约定）：
+> - `0006_saas_billing.sql` ← `billing.ts` + `providers.ts`
+> - `0007_saas_agent.sql` ← `agent.ts`
+> - `0008_saas_notifications.sql` ← `notifications.ts` + `invitations.ts` + `audit.ts`
+>
+> 以下为**骨架**：字段与第 5 节 SQL 对齐、省略逐列注释；积分/金额用 `bigint({ mode:'number' })`（微积分总量 < 2^53 安全，若突破改用 `bigint` string 模式）。落地时按实际业务补全索引与检查约束。
+
+### E.1 `src/db/schema/billing.ts`
+
+```ts
+import { sql } from 'drizzle-orm';
+import {
+  bigint, bigserial, boolean, check, date, index, integer, jsonb, numeric,
+  pgTable, text, timestamp, uniqueIndex, uuid, varchar,
+} from 'drizzle-orm/pg-core';
+import { users, workspaces } from './auth.ts';
+
+const at = (n: string) => timestamp(n, { withTimezone: true });
+const money = (n: string) => bigint(n, { mode: 'number' });
+
+export const plans = pgTable('plans', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description'),
+  priceCnyMinor: integer('price_cny_minor').notNull(),
+  yearlyPriceCnyMinor: integer('yearly_price_cny_minor'),
+  currency: text('currency').notNull().default('CNY'),
+  period: varchar('period', { length: 8 }).$type<'month' | 'year'>().notNull(),
+  includedSeats: integer('included_seats').notNull().default(1),
+  seatPriceCnyMinor: integer('seat_price_cny_minor').notNull().default(0),
+  monthlyCredits: money('monthly_credits').notNull().default(0),
+  trialDays: integer('trial_days').notNull().default(0),
+  trialCredits: money('trial_credits').notNull().default(0),
+  features: jsonb('features').$type<Record<string, unknown>>().notNull().default({}),
+  refundPolicy: jsonb('refund_policy').$type<Record<string, unknown>>().notNull().default({}),
+  active: boolean('active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+}, (t) => [check('chk_plans_period', sql`${t.period} IN ('month','year')`)]);
+
+export const creditPacks = pgTable('credit_packs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  credits: money('credits').notNull(),
+  bonusCredits: money('bonus_credits').notNull().default(0),
+  priceCnyMinor: integer('price_cny_minor').notNull(),
+  currency: text('currency').notNull().default('CNY'),
+  validDays: integer('valid_days'),
+  active: boolean('active').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [
+  check('chk_credit_packs_credits', sql`${t.credits} > 0`),
+  check('chk_credit_packs_price', sql`${t.priceCnyMinor} > 0`),
+]);
+
+export const subscriptions = pgTable('subscriptions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  planId: uuid('plan_id').notNull().references(() => plans.id),
+  status: varchar('status', { length: 16 })
+    .$type<'trialing' | 'active' | 'past_due' | 'canceled' | 'expired'>().notNull(),
+  billingCycle: varchar('billing_cycle', { length: 8 }).$type<'month' | 'year'>().notNull(),
+  seats: integer('seats').notNull().default(1),
+  currentPeriodStart: at('current_period_start').notNull(),
+  currentPeriodEnd: at('current_period_end').notNull(),
+  cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
+  graceUntil: at('grace_until'),
+  cancelReason: text('cancel_reason'),
+  createdAt: at('created_at').notNull().defaultNow(),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('uq_subscriptions_active').on(t.workspaceId)
+    .where(sql`${t.status} IN ('trialing','active','past_due')`),
+  check('chk_subscriptions_status', sql`${t.status} IN ('trialing','active','past_due','canceled','expired')`),
+]);
+
+export const paymentOrders = pgTable('payment_orders', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  purpose: varchar('purpose', { length: 16 })
+    .$type<'subscription' | 'credits' | 'seats' | 'other'>().notNull(),
+  provider: varchar('provider', { length: 16 }).$type<'wechat' | 'alipay'>().notNull(),
+  outTradeNo: text('out_trade_no').notNull().unique(),
+  amountMinor: integer('amount_minor').notNull(),
+  currency: text('currency').notNull().default('CNY'),
+  subject: text('subject').notNull(),
+  status: varchar('status', { length: 20 })
+    .$type<'created' | 'pending_pay' | 'paid' | 'fulfilled' | 'fulfill_failed' | 'closed' | 'refunding' | 'refunded' | 'partial_refunded'>()
+    .notNull().default('created'),
+  providerTradeNo: text('provider_trade_no'),
+  payScene: varchar('pay_scene', { length: 16 }),
+  payPayload: jsonb('pay_payload').$type<Record<string, unknown>>(),
+  expiresAt: at('expires_at').notNull(),
+  paidAt: at('paid_at'),
+  fulfillRef: text('fulfill_ref'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: at('created_at').notNull().defaultNow(),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+}, (t) => [
+  index('idx_payment_orders_ws').on(t.workspaceId, t.createdAt.desc()),
+  check('chk_payment_orders_amount', sql`${t.amountMinor} > 0`),
+  check('chk_payment_orders_provider', sql`${t.provider} IN ('wechat','alipay')`),
+  check('chk_payment_orders_purpose', sql`${t.purpose} IN ('subscription','credits','seats','other')`),
+]);
+
+export const paymentOrderItems = pgTable('payment_order_items', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  orderId: uuid('order_id').notNull().references(() => paymentOrders.id, { onDelete: 'cascade' }),
+  itemType: varchar('item_type', { length: 16 }).$type<'subscription' | 'credits' | 'seats'>().notNull(),
+  planId: uuid('plan_id').references(() => plans.id),
+  packId: uuid('pack_id').references(() => creditPacks.id),
+  seats: integer('seats'),
+  quantity: integer('quantity').notNull().default(1),
+  amountMinor: integer('amount_minor').notNull().default(0),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('idx_payment_order_items_order').on(t.orderId)]);
+
+export const paymentEvents = pgTable('payment_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  provider: text('provider').notNull(),
+  providerEventId: text('provider_event_id').notNull(),
+  orderId: uuid('order_id').references(() => paymentOrders.id),
+  eventType: text('event_type').notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  processedAt: at('processed_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [uniqueIndex('uq_payment_events_provider_event').on(t.provider, t.providerEventId)]);
+
+export const refunds = pgTable('refunds', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  orderId: uuid('order_id').notNull().references(() => paymentOrders.id),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  outRefundNo: text('out_refund_no').notNull().unique(),
+  amountMinor: integer('amount_minor').notNull(),
+  reason: text('reason'),
+  status: varchar('status', { length: 16 })
+    .$type<'pending' | 'processing' | 'succeeded' | 'failed'>().notNull().default('pending'),
+  providerRefundId: text('provider_refund_id'),
+  initiatedBy: uuid('initiated_by').references(() => users.id),
+  createdAt: at('created_at').notNull().defaultNow(),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+}, (t) => [check('chk_refunds_amount', sql`${t.amountMinor} > 0`)]);
+
+export const creditLots = pgTable('credit_lots', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  source: varchar('source', { length: 20 })
+    .$type<'plan_grant' | 'purchase' | 'bonus' | 'refund_restore' | 'admin_adjust'>().notNull(),
+  amount: money('amount').notNull(),
+  remaining: money('remaining').notNull(),
+  expiresAt: at('expires_at'),
+  expiryNotifiedAt: at('expiry_notified_at'),
+  orderId: uuid('order_id').references(() => paymentOrders.id),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('idx_credit_lots_ws_remaining').on(t.workspaceId, t.remaining, t.expiresAt),
+  index('idx_credit_lots_expiry').on(t.expiresAt).where(sql`${t.remaining} > 0`),
+  check('chk_credit_lots_amount', sql`${t.amount} > 0`),
+  check('chk_credit_lots_remaining', sql`${t.remaining} >= 0`),
+]);
+
+export const creditLedger = pgTable('credit_ledger', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  lotId: uuid('lot_id').references(() => creditLots.id),
+  delta: money('delta').notNull(),
+  balanceAfter: money('balance_after').notNull(),
+  entryType: varchar('entry_type', { length: 12 })
+    .$type<'grant' | 'consume' | 'refund' | 'expire' | 'adjust' | 'hold' | 'release' | 'settle'>().notNull(),
+  refType: text('ref_type'),
+  refId: uuid('ref_id'),
+  idempotencyKey: text('idempotency_key').notNull().unique(),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('idx_credit_ledger_ws_time').on(t.workspaceId, t.createdAt.desc())]);
+
+export const billingAccounts = pgTable('billing_accounts', {
+  workspaceId: uuid('workspace_id').primaryKey().references(() => workspaces.id),
+  balance: money('balance').notNull().default(0),
+  held: money('held').notNull().default(0),
+  status: varchar('status', { length: 12 })
+    .$type<'active' | 'grace' | 'restricted' | 'closed'>().notNull().default('active'),
+  spendCapMinor: money('spend_cap_minor'),
+  spendUsedMinor: money('spend_used_minor').notNull().default(0),
+  spendPeriodStart: at('spend_period_start'),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+export const usageEvents = pgTable('usage_events', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  userId: uuid('user_id').references(() => users.id),
+  agentRunId: uuid('agent_run_id'),
+  jobId: uuid('job_id'),
+  provider: text('provider').notNull(),
+  model: text('model'),
+  modality: text('modality').notNull(),
+  metric: text('metric').notNull(),
+  quantity: numeric('quantity', { precision: 20, scale: 6 }).notNull(),
+  unit: text('unit').notNull(),
+  unitPriceCredits: numeric('unit_price_credits', { precision: 20, scale: 6 }).notNull().default('0'),
+  amountCredits: money('amount_credits').notNull(),
+  providerCostMinor: numeric('provider_cost_minor', { precision: 20, scale: 6 }),
+  status: varchar('status', { length: 12 })
+    .$type<'reserved' | 'settled' | 'released'>().notNull().default('reserved'),
+  idempotencyKey: text('idempotency_key').notNull().unique(),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('idx_usage_events_ws_time').on(t.workspaceId, t.createdAt.desc())]);
+
+export const usageHolds = pgTable('usage_holds', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  refType: text('ref_type').notNull(),
+  refId: uuid('ref_id').notNull(),
+  amountCredits: money('amount_credits').notNull(),
+  status: varchar('status', { length: 12 })
+    .$type<'held' | 'settled' | 'released' | 'expired'>().notNull().default('held'),
+  expiresAt: at('expires_at').notNull(),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+
+export const reconcileDiffs = pgTable('reconcile_diffs', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  billDate: date('bill_date').notNull(),
+  provider: text('provider').notNull(),
+  diffType: text('diff_type').notNull(),
+  outTradeNo: text('out_trade_no'),
+  providerTradeNo: text('provider_trade_no'),
+  localAmountMinor: integer('local_amount_minor'),
+  providerAmountMinor: integer('provider_amount_minor'),
+  resolved: boolean('resolved').notNull().default(false),
+  note: text('note'),
+  createdAt: at('created_at').notNull().defaultNow(),
+});
+```
+
+### E.2 `src/db/schema/providers.ts`
+
+```ts
+import { sql } from 'drizzle-orm';
+import {
+  boolean, check, index, integer, jsonb, numeric, pgTable, text,
+  timestamp, uniqueIndex, uuid,
+} from 'drizzle-orm/pg-core';
+import { users, workspaces } from './auth.ts';
+
+const at = (n: string) => timestamp(n, { withTimezone: true });
+
+export const providerCredentials = pgTable('provider_credentials', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').references(() => workspaces.id), // NULL = 平台配置
+  provider: text('provider').notNull(),
+  label: text('label'),
+  baseUrl: text('base_url'),
+  secretCiphertext: text('secret_ciphertext').notNull(),
+  secretKeyVersion: integer('secret_key_version').notNull().default(1),
+  keyHint: text('key_hint'),
+  extra: jsonb('extra').$type<Record<string, unknown>>().notNull().default({}),
+  enabled: boolean('enabled').notNull().default(true),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: at('created_at').notNull().defaultNow(),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+}, (t) => [uniqueIndex('uq_provider_creds_ws_provider').on(t.workspaceId, t.provider)]);
+
+export const modelCatalog = pgTable('model_catalog', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  provider: text('provider').notNull(),
+  modelId: text('model_id').notNull(),
+  displayName: text('display_name').notNull(),
+  modalities: text('modalities').array().$type<string[]>().notNull().default(sql`'{}'::text[]`),
+  capabilities: jsonb('capabilities').$type<Record<string, unknown>>().notNull().default({}),
+  enabled: boolean('enabled').notNull().default(true),
+  isDefault: boolean('is_default').notNull().default(false),
+  minPlan: text('min_plan'),
+  inputPriceCredits: numeric('input_price_credits', { precision: 20, scale: 6 }).notNull().default('0'),
+  outputPriceCredits: numeric('output_price_credits', { precision: 20, scale: 6 }).notNull().default('0'),
+  unit: text('unit'),
+  source: text('source').notNull().default('seed'),
+  verified: boolean('verified').notNull().default(false),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('uq_model_catalog_provider_model').on(t.provider, t.modelId),
+  index('idx_model_catalog_enabled').on(t.enabled, t.provider),
+  check('chk_model_catalog_source', sql`${t.source} IN ('seed','discovered','manual')`),
+]);
+
+export const pricingCatalog = pgTable('pricing_catalog', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  provider: text('provider').notNull(),
+  model: text('model').notNull(),
+  metric: text('metric').notNull(),
+  unit: text('unit').notNull(),
+  unitPriceCredits: numeric('unit_price_credits', { precision: 20, scale: 6 }).notNull(),
+  providerCostMinor: numeric('provider_cost_minor', { precision: 20, scale: 6 }),
+  enabled: boolean('enabled').notNull().default(true),
+  effectiveFrom: at('effective_from').notNull().defaultNow(),
+}, (t) => [uniqueIndex('uq_pricing_catalog_key').on(t.provider, t.model, t.metric, t.effectiveFrom)]);
+```
+
+### E.3 `src/db/schema/agent.ts`
+
+```ts
+import { bigint, index, integer, pgTable, text, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
+import { users, workspaces } from './auth.ts';
+import { projects } from './projects.ts';
+
+const at = (n: string) => timestamp(n, { withTimezone: true });
+const money = (n: string) => bigint(n, { mode: 'number' });
+
+export const agentRuns = pgTable('agent_runs', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  projectId: uuid('project_id').references(() => projects.id),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  status: varchar('status', { length: 12 })
+    .$type<'queued' | 'running' | 'succeeded' | 'failed' | 'canceled'>().notNull().default('queued'),
+  model: text('model'),
+  prompt: text('prompt').notNull(),
+  errorCode: text('error_code'),
+  errorMessage: text('error_message'),
+  stepCount: integer('step_count').notNull().default(0),
+  creditsHeld: money('credits_held').notNull().default(0),
+  creditsSettled: money('credits_settled').notNull().default(0),
+  createdAt: at('created_at').notNull().defaultNow(),
+  startedAt: at('started_at'),
+  finishedAt: at('finished_at'),
+}, (t) => [index('idx_agent_runs_ws_time').on(t.workspaceId, t.createdAt.desc())]);
+
+export const agentRunSteps = pgTable('agent_run_steps', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  runId: uuid('run_id').notNull().references(() => agentRuns.id, { onDelete: 'cascade' }),
+  stepIndex: integer('step_index').notNull(),
+  kind: varchar('kind', { length: 24 }).notNull(), // llm / tool / usage
+  tool: text('tool'),
+  inputSummary: text('input_summary'),
+  outputSummary: text('output_summary'),
+  tokens: integer('tokens'),
+  durationMs: integer('duration_ms'),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('idx_agent_run_steps_run').on(t.runId, t.stepIndex)]);
+```
+
+### E.4 `src/db/schema/notifications.ts`
+
+```ts
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
+import { users, workspaces } from './auth.ts';
+
+const at = (n: string) => timestamp(n, { withTimezone: true });
+
+export const notifications = pgTable('notifications', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  type: varchar('type', { length: 40 }).notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+  readAt: at('read_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('idx_notifications_user_time').on(t.userId, t.createdAt.desc())]);
+
+export const notificationPreferences = pgTable('notification_preferences', {
+  userId: uuid('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  emailTransactional: boolean('email_transactional').notNull().default(true),
+  emailMarketing: boolean('email_marketing').notNull().default(false),
+  updatedAt: at('updated_at').notNull().defaultNow(),
+});
+
+export const mailOutbox = pgTable('mail_outbox', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  toEmail: text('to_email').notNull(),
+  subject: text('subject').notNull(),
+  template: varchar('template', { length: 60 }).notNull(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+  status: varchar('status', { length: 12 })
+    .$type<'pending' | 'sending' | 'sent' | 'failed'>().notNull().default('pending'),
+  attempts: integer('attempts').notNull().default(0),
+  lastError: text('last_error'),
+  sendAfter: at('send_after').notNull().defaultNow(),
+  sentAt: at('sent_at'),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('idx_mail_outbox_pending').on(t.status, t.sendAfter)]);
+```
+
+### E.5 `src/db/schema/invitations.ts`
+
+```ts
+import { index, pgTable, text, timestamp, uuid, varchar } from 'drizzle-orm/pg-core';
+import { users, workspaces } from './auth.ts';
+
+const at = (n: string) => timestamp(n, { withTimezone: true });
+
+export const invitations = pgTable('invitations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  workspaceId: uuid('workspace_id').notNull().references(() => workspaces.id),
+  email: text('email').notNull(),
+  role: varchar('role', { length: 16 }).$type<'admin' | 'editor' | 'viewer'>().notNull().default('editor'),
+  tokenHash: text('token_hash').notNull().unique(),
+  invitedBy: uuid('invited_by').notNull().references(() => users.id),
+  expiresAt: at('expires_at').notNull(),
+  acceptedAt: at('accepted_at'),
+  acceptedBy: uuid('accepted_by').references(() => users.id),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('idx_invitations_ws').on(t.workspaceId)]);
+```
+
+### E.6 `src/db/schema/audit.ts`
+
+```ts
+import { bigserial, index, inet, jsonb, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+
+const at = (n: string) => timestamp(n, { withTimezone: true });
+
+export const auditLogs = pgTable('audit_logs', {
+  id: bigserial('id', { mode: 'number' }).primaryKey(),
+  workspaceId: uuid('workspace_id'),
+  actorUserId: uuid('actor_user_id'),
+  action: text('action').notNull(),
+  targetType: text('target_type'),
+  targetId: text('target_id'),
+  ip: inet('ip'),
+  userAgent: text('user_agent'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: at('created_at').notNull().defaultNow(),
+}, (t) => [index('idx_audit_logs_ws_time').on(t.workspaceId, t.createdAt.desc())]);
+```
+
+### E.7 现有表补丁
+
+```ts
+// src/db/schema/auth.ts → workspaces 增加 status 列
+status: varchar('status', { length: 12 }).$type<'active' | 'suspended'>().notNull().default('active'),
+```
+
+### E.8 `src/db/schema/index.ts` 注册
+
+```ts
+export * from './billing.ts';
+export * from './providers.ts';
+export * from './agent.ts';
+export * from './notifications.ts';
+export * from './invitations.ts';
+export * from './audit.ts';
+```
+
+### E.9 生成与校验
+
+```bash
+npm run db:generate     # 依据 schema 生成 src/db/migrations/0006~0008_*.sql 与 meta/_journal.json
+npm run db:migrate      # 应用迁移（或由容器启动时 runMigrations 自动执行）
+npm run typecheck:backend
+```
+
+> 说明：`bigserial`/`inet` 需 drizzle-orm ≥ 0.41（仓库已有 0.41）。`text().array()` 的数组默认值会生成 `text[]` 列；如遇 drizzle-kit 对数组默认值的告警，改用 `.$defaultFn(() => [])` 或在迁移里保留裸 SQL。

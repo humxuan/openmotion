@@ -1,0 +1,103 @@
+# 上游同步与升级手册（fork 版）
+
+> 上游：https://github.com/nexu-io/openmotion （`main` 分支，Apache-2.0，迭代活跃）
+> 本仓库：fork = `humxuan/openmotion`，产品线分支持续跟上游同步。
+> 目标：上游每个版本同步过来时，**只在一处解一次冲突**，可重复、可预期。
+
+## 0. 当前仓库状态（先读）
+
+- `origin` = `git@github.com:humxuan/openmotion.git`（你的 fork）
+- `upstream` = `git@github.com:nexu-io/openmotion.git`（已添加）
+- fork 历史是**上游线性历史 + 少量 fork 提交**（`056d8855` → … → `f73f80b6` → `humx/ai`），没有改写历史，所以可以正常 merge/rebase。
+- ⚠️ **当前是浅克隆**（`git rev-parse --is-shallow-repository` = `true`）。浅克隆缺少共同祖先，直接 merge/rebase 会出现"无 merge base / 假冲突"，**第一次同步前必须补全历史**。
+- 基线落后上游约 2–3 个提交（`056d8855` 2026-12-19 → `9911299e` → `ce1962a7` 2026-12-24）。上游基本每天有 PR 合入。
+
+## 1. 分支模型（关键，决定能否"正常升级"）
+
+```
+upstream/main ──▶ main（fork 镜像，只跟上游，不放产品改动）
+                      └─▶ saas（产品集成分支，所有 SaaS 改动汇聚于此）
+                              ├─▶ feat/xxx（功能分支，PR 回 saas）
+                              └─▶ fix/xxx
+发布 tag 从 saas 打；main 永远保持与 upstream/main 一致。
+```
+
+- **`main` = 上游镜像**：无产品提交，便于随时 `reset --hard upstream/main`。
+- **`saas` = 产品线**：蓝图（`docs/saas/SAAS-BLUEPRINT.md`）的落地都进这里。
+- **feature 分支**：每个 PR 从 `saas` 切出，合回 `saas`。
+
+> 如果你坚持把产品改动放在 `main` 上，就必须每次 `rebase upstream/main` 且永不 force-push 共享分支之外的人——单人项目可以，团队会出事。**推荐上面这套 main/saas 分离。**
+
+## 2. 首次配置（只做一次，请在本地终端执行，不要在受限沙箱里跑 git 网络命令）
+
+```bash
+# 2.1 补全浅克隆历史（仓库约 1GB，耐心等待；或直接重新完整 clone）
+git fetch --unshallow origin      # 若报错再试: git fetch --unshallow
+
+# 2.2 加/确认 upstream 远程（已加过可跳过）
+git remote add upstream https://github.com/nexu-io/openmotion.git
+git fetch upstream --tags
+
+# 2.3 让 fork 的 main 跟上游对齐（前提：main 上没有产品提交）
+git checkout main
+git reset --hard upstream/main
+git push origin main --force-with-lease
+
+# 2.4 建产品集成分支
+git checkout -b saas
+git push -u origin saas
+
+# 2.5 记住冲突解法，下次同类冲突自动套用（强烈建议）
+git config rerere.enabled true
+git config rerere.autoupdate true
+```
+
+## 3. 每次同步上游（常规动作）
+
+```bash
+git fetch upstream --tags
+git log --oneline saas..upstream/main        # 先看上游这版改了什么
+git checkout saas
+git merge upstream/main                      # merge，不 rebase，保持团队共享历史
+# 解决冲突 → 记入 docs/saas/PATCH_LEDGER.md
+npm ci
+npm run check && npm run typecheck:backend && npm run typecheck:studio
+npm test && npm run build:studio
+# 跑黄金 e2e：/models/generate、billing 下单/回调、agent run、export
+git push origin saas
+git tag vX.Y.Z-saas && git push origin vX.Y.Z-saas
+```
+
+- **merge 而非 rebase**：`saas` 是共享集成分支，rebase 会改写历史、导致他人分支失联。merge 每版只产生一个合并提交、冲突集中在一处解。
+- 若确实想要线性历史且**只有你一个人**：可用 `git rebase upstream/main`，但禁止对已推送的 `saas` 之后的公共分支做。
+
+## 4. 冲突治理规则（把"正常升级"变成现实的核心）
+
+1. **补丁面越小越好**：优先"新增目录/新文件"，尽量不改上游文件；必须改的登记 `PATCH_LEDGER.md`。
+2. **不删上游文件，改为禁用**：`AMR_ENABLED=false` 之类开关让它不生效，比直接删文件冲突少得多。
+3. **不改核心签名，用扩展点/包装**：例如 `providerId` 用外部注册表 + `PlatformModelGateway` 包装实现，避免改上游 union。
+4. **配置分文件**：SaaS env 放 `src/infra/config.saas.ts`，`config.ts` 只加一行合并。
+5. **迁移解耦（必须）**：SaaS 的表/迁移放独立目录 `src/db/migrations-saas/`（自带 `meta/_journal.json`），启动时 `runMigrations({ migrationsFolder })` 跑两套，**与上游 `src/db/migrations` 的编号序列彻底分开**，永不撞号。
+6. **Studio 走 overlay**：少改上游组件内部，用 `studio/src/saas/` 适配层 + feature flag，冲突收敛到少数入口。
+7. **被上游重命名的补丁文件**：更新补丁到新路径（记入 Ledger），而不是每次重新发明。
+
+## 5. 同步后自检清单
+
+- [ ] `git rev-parse --is-shallow-repository` = `false`
+- [ ] `git log --oneline saas..upstream/main` 已审阅
+- [ ] `docs/saas/PATCH_LEDGER.md` 每条补丁已复核（被上游吸收的删登记）
+- [ ] `npm run check` / `typecheck:backend` / `typecheck:studio` / `test` / `build:studio` 全绿
+- [ ] 黄金 e2e：生成 / 计费下单+回调 / agent run / 导出 MP4 各跑通
+- [ ] 品牌/外链扫描：`rg "open-design.ai|releases.open-design" src shared gateway studio scripts` 仅剩允许项
+- [ ] 新 tag 已打并推送
+
+## 6. 诚实结论
+
+- **按现在这份蓝图原样落（8.2 改 20+ 文件、8.3 删一批），不能"自动升级"**：每次同步都要人工解冲突，且随上游迭代变难。
+- **先按第 4 节把补丁面收紧、迁移解耦后，可以做到"可控升级"**：每版冲突收敛到少数装配点，几十分钟到半天。
+- 想进一步逼近"零冲突"，走蓝图第 13 节的 SaaS 独立服务（BFF）方向。
+
+## 7. 自动跟踪（可选，防止错过上游）
+
+- 用 GitHub fork 的 "Sync fork" 按钮或定时任务 `git fetch upstream` 检查落后提交数；
+- 建议在 CI 加一个只读 job：定时 `git fetch upstream --tags && git rev-list --count main..upstream/main`，超过阈值就提醒。
