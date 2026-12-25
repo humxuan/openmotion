@@ -6,11 +6,12 @@
 
 ## 0. 当前仓库状态（先读）
 
-- `origin` = `git@github.com:humxuan/openmotion.git`（你的 fork）
-- `upstream` = `git@github.com:nexu-io/openmotion.git`（已添加）
-- fork 历史是**上游线性历史 + 少量 fork 提交**（`056d8855` → … → `f73f80b6` → `humx/ai`），没有改写历史，所以可以正常 merge/rebase。
-- ⚠️ **当前是浅克隆**（`git rev-parse --is-shallow-repository` = `true`）。浅克隆缺少共同祖先，直接 merge/rebase 会出现"无 merge base / 假冲突"，**第一次同步前必须补全历史**。
-- 基线落后上游约 2–3 个提交（`056d8855` 2026-12-19 → `9911299e` → `ce1962a7` 2026-12-24）。上游基本每天有 PR 合入。
+- `origin` = `git@github.com:humxuan/openmotion.git`（你的 fork）；`upstream` = `git@github.com:nexu-io/openmotion.git`。
+- **分支模型已就位（2026-12-25）**：
+  - `main` = **纯上游镜像**：`main == upstream/main == origin/main == ce1962a7`（05-11 建库，上游 12-24 最新）。
+  - `saas` = **产品集成分支**：`ff0e45ca`（含上游全部提交 + 产品提交 + 文档），已推送 `origin/saas`。
+- ⚠️ 仓库仍是**浅克隆**（`git rev-parse --is-shallow-repository` = `true`）。对 push / 日常 merge 无碍（共同祖先已足够）；只有当需要完整历史做很久以前的考古/rebase 时才需 `git fetch --unshallow`。
+- 上游迭代活跃（基本每天有 PR 合入）。日常只需按第 3 节同步即可。
 
 ## 1. 分支模型（关键，决定能否"正常升级"）
 
@@ -28,7 +29,9 @@ upstream/main ──▶ main（fork 镜像，只跟上游，不放产品改动�
 
 > 如果你坚持把产品改动放在 `main` 上，就必须每次 `rebase upstream/main` 且永不 force-push 共享分支之外的人——单人项目可以，团队会出事。**推荐上面这套 main/saas 分离。**
 
-## 2. 首次配置（只做一次，请在本地终端执行，不要在受限沙箱里跑 git 网络命令）
+## 2. 首次配置（已完成，保留作重装参考）
+
+> 状态：**已完成**。`main` 已是纯上游镜像，`saas` 为产品分支。下列命令仅用于重装/换机时复现，不要在日常重复执行。
 
 > ⚠️ 顺序很重要：本仓库的 `main` 上带着 fork 的产品提交（`.env.local`、`package.json`、Studio 改动等）。**必须先把 `saas` 建在当前 fork 提交上，再把 `main` 重置为上游镜像**；否则 `saas` 会变成纯上游、丢掉产品代码。
 
@@ -96,7 +99,7 @@ git tag vX.Y.Z-saas && git push origin vX.Y.Z-saas
 
 ## 5. 同步后自检清单
 
-- [ ] `git rev-parse --is-shallow-repository` = `false`
+- [ ] 若需完整历史：`git rev-parse --is-shallow-repository` = `false`（当前合并场景允许保持 `true`）
 - [ ] `git log --oneline saas..upstream/main` 已审阅
 - [ ] `docs/saas/PATCH_LEDGER.md` 每条补丁已复核（被上游吸收的删登记）
 - [ ] `npm run check` / `typecheck:backend` / `typecheck:studio` / `test` / `build:studio` 全绿
