@@ -11,3 +11,10 @@
 /scripts/install-guide.mjs @mrcfps @lefarcen @nettee @pftom @heggria @PerishCode @alchemistklk @luogao
 /scripts/package-npm.mjs @mrcfps @lefarcen @nettee @pftom @heggria @PerishCode @alchemistklk @luogao
 /integrations/dsh/ @mrcfps @lefarcen @nettee @pftom @heggria @PerishCode @alchemistklk @luogao
+
+# Pullfrog review workflow and agent instruction/MCP files.
+/REVIEW.md @mrcfps @lefarcen @nettee @pftom @heggria @PerishCode @alchemistklk @luogao
+AGENTS.md @mrcfps @lefarcen @nettee @pftom @heggria @PerishCode @alchemistklk @luogao
+CLAUDE.md @mrcfps @lefarcen @nettee @pftom @heggria @PerishCode @alchemistklk @luogao
+.mcp.json @mrcfps @lefarcen @nettee @pftom @heggria @PerishCode @alchemistklk @luogao
+/.github/workflows/pullfrog.yml @mrcfps @lefarcen @nettee @pftom @heggria @PerishCode @alchemistklk @luogao
