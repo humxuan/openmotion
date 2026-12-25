@@ -1266,7 +1266,7 @@ npm run openapi:check
 
 - **分支模型**：`main` = 上游镜像（不放产品改动）；`saas` = 产品集成分支；feature 从 `saas` 切出、PR 回 `saas`；发布 tag 从 `saas` 打。
 - **同步方式**：每版 `git fetch upstream --tags && git merge upstream/main`（merge 共享分支，勿 rebase 已推送历史），冲突只在 `saas` 解一次；开启 `git config rerere.enabled true` 记忆解法。
-- **首次必做**：本仓库当前是**浅克隆**（`git rev-parse --is-shallow-repository` = true），先 `git fetch --unshallow` 补全历史，否则缺 merge base 会产生假冲突。
+- **首次必做**：本仓库当前是**浅克隆**（`git rev-parse --is-shallow-repository` = true），先 `git fetch --unshallow` 补全历史，否则缺 merge base 会产生假冲突；且**务必先把 `saas` 建在当前 fork 提交上、再重置 `main`**，否则会丢 main 上的产品提交（详见 `UPSTREAM_SYNC.md` §2）。
 - **降低冲突面（硬约束）**：新增优先于修改、禁用优先于删除、扩展点优先于改签名、配置分文件（`config.saas.ts`）、迁移独立（`src/db/migrations-saas/`）、Studio 收敛到 `studio/src/saas/` 适配层；所有对上游文件的改动登记 `PATCH_LEDGER.md`。
 - **迁移解耦**：`runMigrations` 已支持 `migrationsFolder`，SaaS 迁移与上游 `src/db/migrations` 各走独立目录/`_journal.json`，永不撞号。
 - **演进目标**：补丁面收敛后为“可控升级”；长期可向 SaaS 独立服务（BFF）方向演进，把升级降为“换上游版本”。

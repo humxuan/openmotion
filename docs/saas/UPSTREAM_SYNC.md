@@ -30,24 +30,37 @@ upstream/main ──▶ main（fork 镜像，只跟上游，不放产品改动�
 
 ## 2. 首次配置（只做一次，请在本地终端执行，不要在受限沙箱里跑 git 网络命令）
 
-```bash
-# 2.1 补全浅克隆历史（仓库约 1GB，耐心等待；或直接重新完整 clone）
-git fetch --unshallow origin      # 若报错再试: git fetch --unshallow
+> ⚠️ 顺序很重要：本仓库的 `main` 上带着 fork 的产品提交（`.env.local`、`package.json`、Studio 改动等）。**必须先把 `saas` 建在当前 fork 提交上，再把 `main` 重置为上游镜像**；否则 `saas` 会变成纯上游、丢掉产品代码。
 
-# 2.2 加/确认 upstream 远程（已加过可跳过）
-git remote add upstream https://github.com/nexu-io/openmotion.git
+```bash
+# 2.0 安全备份（当前分支在 fork 提交上；出问题可回退）
+git branch backup/pre-sync 2>/dev/null || true
+
+# 2.1 加/确认 upstream 远程（已加过可跳过）
+git remote add upstream https://github.com/nexu-io/openmotion.git 2>/dev/null || true
+
+# 2.2 补全浅克隆历史（仓库约 1GB，耐心等待）
+git fetch --unshallow origin      # 若 origin 不可用：git fetch --unshallow upstream
 git fetch upstream --tags
 
-# 2.3 让 fork 的 main 跟上游对齐（前提：main 上没有产品提交）
+# 2.2b 若 unshallow 太慢/中断：用增量深度方式也能合并（共同祖先通常只差几个提交）
+#   git fetch --depth=100 upstream main:refs/remotes/upstream/main
+#   git merge-base HEAD upstream/main   # 确认存在共同祖先再 merge
+
+# 2.3 先把产品分支建在当前 fork 提交上（关键：务必在重置 main 之前）
+git checkout -b saas              # 若已存在则：git checkout saas
+
+# 2.4 现在把 main 重置为上游镜像并推送（saas 已保住产品提交，不会丢）
 git checkout main
 git reset --hard upstream/main
 git push origin main --force-with-lease
 
-# 2.4 建产品集成分支
-git checkout -b saas
+# 2.5 把最新上游合进产品分支（首次同步；冲突在这一步解一次）
+git checkout saas
+git merge upstream/main
 git push -u origin saas
 
-# 2.5 记住冲突解法，下次同类冲突自动套用（强烈建议）
+# 2.6 记住冲突解法，下次同类冲突自动套用
 git config rerere.enabled true
 git config rerere.autoupdate true
 ```
