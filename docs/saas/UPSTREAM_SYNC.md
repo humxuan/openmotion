@@ -114,3 +114,52 @@ git tag vX.Y.Z-saas && git push origin vX.Y.Z-saas
 
 - 用 GitHub fork 的 "Sync fork" 按钮或定时任务 `git fetch upstream` 检查落后提交数；
 - 建议在 CI 加一个只读 job：定时 `git fetch upstream --tags && git rev-list --count main..upstream/main`，超过阈值就提醒。
+
+## 8. 常见问题（FAQ）
+
+### Q1 推送报 `Connection to github.com closed by remote host`，很久推不上去
+
+**先排除"是不是仓库太大"。** 大部分情况要推的只有几 KB~几百 KB：
+
+```bash
+git rev-list --objects origin/main..saas \
+  | git cat-file --batch-check='%(objectsize)' | awk '{s+=$1} END{print s" bytes"}' 2>/dev/null || true
+```
+
+若 `ssh -T git@github.com` 能返回 `Hi <user>! You've successfully authenticated`，说明**认证没问题，问题在客户端 SSH 传包阶段**。
+
+- 常见根因：**SourceTree 内置 git/ssh**（`%LOCALAPPDATA%\Atlassian\SourceTree\git_local`）不稳定，传包时被远端关闭；该 ssh 在部分机器上会直接崩（`NtCreateDirectoryObject ... 0xC0000022`）。你那条带 `--no-optional-locks`、`-c diff.mnemonicprefix=false` 的命令就是 SourceTree GUI 生成的，走的就是它。
+- 解决一：SourceTree → `工具 → 选项 → Git` 改用**系统 Git**（`E:\Git\cmd\git.exe`，SSH 指向 `E:\Git\usr\bin\ssh.exe`）。
+- 解决二：直接用系统 Git 命令行推（本仓库实测秒推成功）：
+
+  ```powershell
+  $env:GIT_SSH_COMMAND='E:/Git/usr/bin/ssh.exe'
+  E:\Git\cmd\git.exe push --set-upstream origin saas:saas
+  ```
+
+- 若 22 端口被限速/断连，改走 443：
+
+  ```text
+  # ~/.ssh/config
+  Host github.com
+    HostName ssh.github.com
+    Port 443
+    User git
+  ```
+
+  验证：`ssh -T -p 443 git@ssh.github.com` → `Hi <user>! ...`
+
+### Q2 HTTPS 报 `Recv failure: Connection was reset`
+
+- 优先用 SSH（22 或 443）；公司网关/代理下 HTTPS 常被重置。
+- 必须用 HTTPS 时：配好代理，或 `git config --global http.postBuffer 524288000`（仅 HTTPS 生效）。
+
+### Q3 推送前必须先 `unshallow` 吗？
+
+- 不需要。推送不要求完整历史，**浅克隆也能推**（本仓库 3 个提交、压缩 ~20KB 就推成功）。
+- 但**合并上游**要求 fetch 到与上游的共同祖先，见 §2。
+
+### Q4 `--tags` 很慢或失败
+
+- 先确认有没有 tag：`git tag`。没有 tag 时 `--tags` 是空操作。
+- 若 tag 多且大，先只推分支：`git push origin saas:saas`，tag 之后单独 `git push origin <tag>`。
