@@ -50,6 +50,7 @@ export const SPA_ROUTE_PREFIXES = [
   '/settings',
   '/mcp-setup',
   '/templates',
+  '/saas',
   '/editor',
   '/404',
 ] as const;
@@ -258,6 +259,9 @@ export function spaPathnameToSearch(pathname: string, search = ''): string {
         break;
       case 'templates':
         if (!second && !query.has('templates')) query.set('templates', '1');
+        break;
+      case 'saas':
+        query.set('page', 'saas');
         break;
       case 'editor':
         query.set('page', 'editor');

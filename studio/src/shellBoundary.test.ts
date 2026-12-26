@@ -279,5 +279,10 @@ describe("workspace route registry", () => {
     const mcp = readWorkspacePage("?page=mcp");
     expect(resolveActiveWorkspaceRoute(mcp, { templatesPage: false, standaloneMcp: true }).id).toBe("mcp");
     expect(resolveNavTrackingPage(mcp, { templatesPage: false, standaloneMcp: true })).toBe("mcp");
+
+    const saas = readWorkspacePage("", "", "/saas");
+    expect(saas.saas).toBe(true);
+    expect(resolveActiveWorkspaceRoute(saas, { templatesPage: false, standaloneMcp: false }).id).toBe("saas");
+    expect(isWorkspacePageOpen(saas, false)).toBe(true);
   });
 });

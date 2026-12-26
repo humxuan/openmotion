@@ -20,6 +20,7 @@ export type WorkspaceRouteId =
   | 'game'
   | 'skills'
   | 'assets'
+  | 'saas'
   | 'editor';
 
 export type WorkspaceRouteMatchContext = {
@@ -170,6 +171,13 @@ export const workspaceRouteRegistry: readonly WorkspaceRouteDefinition[] = [
     matches: page => page.assets,
   },
   {
+    id: 'saas',
+    keepAlive: false,
+    standalone: true,
+    trackingPage: 'settings',
+    matches: page => page.saas,
+  },
+  {
     id: 'editor',
     keepAlive: true,
     standalone: false,
@@ -222,6 +230,7 @@ export function isWorkspacePageOpen(page: WorkspacePage, templatesPage: boolean)
     || Boolean(page.scenario)
     || page.assets
     || page.skills
+    || page.saas
     || Boolean(page.studio);
 }
 

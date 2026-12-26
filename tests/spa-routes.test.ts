@@ -66,6 +66,7 @@ test('whitelisted SPA routes match while backend, missing asset, and source path
     '/settings/providers',
     '/mcp-setup',
     '/templates',
+    '/saas',
     '/editor/project',
     '/editor/project.v2',
     '/404',
@@ -125,6 +126,7 @@ test('standalone SPA paths skip native Studio pre-launch while editor paths extr
 
   assert.equal(isStandaloneSpaPath('/', '?project=project'), false);
   assert.equal(isStandaloneSpaPath('/editor/project'), false);
+  assert.equal(isStandaloneSpaPath('/saas'), true);
   assert.equal(isStandaloneSpaPath('/models'), false);
   assert.equal(isStandaloneSpaPath('/404'), true);
   assert.equal(editorProjectIdFromPath('/editor/my%20proj'), 'my proj');
@@ -195,6 +197,7 @@ test('spaPathnameToSearch maps semantic SPA pathnames to workspace query paramet
   assert.equal(spaPathnameToSearch('/studios/game', '?game=done'), '?game=done&page=game');
   assert.equal(spaPathnameToSearch('/studios'), '?page=studios');
   assert.equal(spaPathnameToSearch('/templates'), '?templates=1');
+  assert.equal(spaPathnameToSearch('/saas'), '?page=saas');
   assert.equal(spaPathnameToSearch('/editor/proj-1'), '?page=editor&project=proj-1');
   assert.equal(spaPathnameToSearch('/', '?page=assets'), '?page=assets');
 });

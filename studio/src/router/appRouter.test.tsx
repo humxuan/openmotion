@@ -77,6 +77,7 @@ describe('createAppRouter semantic route handles', () => {
     ['/mcp-setup', 'mcp', false, true],
     ['/mcp-setup/claude', 'mcp', false, true],
     ['/templates', 'templates', false, true],
+    ['/saas', 'saas', false, true],
     ['/editor', 'editor', true, false],
     ['/editor/proj-123', 'editor', true, false],
     ['/404', 'not-found', false, true],

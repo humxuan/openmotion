@@ -9,6 +9,7 @@ import {
 } from '../../shared/tracking-runtime-config.ts';
 import { assertDistinctCookielessPlayOrigin } from '../../shared/game-static-play.ts';
 import { deriveOpenDesignConsoleUrlFromOrigin } from '../../shared/opendesign-urls.ts';
+import { parseSaasConfig, type SaasConfig } from './config.saas.ts';
 
 const booleanEnv = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;
@@ -257,7 +258,7 @@ const rawConfigSchema = z.object({
 
 export type AppConfig = Omit<z.infer<typeof rawConfigSchema>, 'OPENDESIGN_CONSOLE_URL'> & {
   OPENDESIGN_CONSOLE_URL: string;
-};
+} & SaasConfig;
 
 export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = rawConfigSchema.safeParse(env);
@@ -272,6 +273,7 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const config: AppConfig = {
     ...parsed.data,
+    ...parseSaasConfig(env),
     ...(parsed.data.MOTION_PUBLIC_BASE_PATH && !parsed.data.AUTH_COOKIE_PATH
       ? { AUTH_COOKIE_PATH: motionMountPath(parsed.data.MOTION_PUBLIC_BASE_PATH) || '/' }
       : {}),

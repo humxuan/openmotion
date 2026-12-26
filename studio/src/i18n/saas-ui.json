@@ -1,0 +1,42 @@
+{
+  "zh-CN": {
+    "Self-hosted workspace": "自托管工作区",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS 适配层已接通。计费、渠道与托管 Agent 界面将在后续阶段出现在这里。"
+  },
+  "ja": {
+    "Self-hosted workspace": "セルフホストワークスペース",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS アダプター層の接続が完了しました。課金・プロバイダー・ホスト型 Agent の画面は今後のフェーズでここに表示されます。"
+  },
+  "ko": {
+    "Self-hosted workspace": "셀프 호스팅 워크스페이스",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS 어댑터 레이어가 연결되었습니다. 결제, 공급자, 호스팅 에이전트 화면은 이후 단계에서 여기에 표시됩니다."
+  },
+  "de": {
+    "Self-hosted workspace": "Selbstgehosteter Arbeitsbereich",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "Die SaaS-Adapterschicht ist verbunden. Abrechnung, Anbieter und gehostete Agenten erscheinen in späteren Phasen hier."
+  },
+  "fr": {
+    "Self-hosted workspace": "Espace de travail auto-hébergé",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "La couche d’adaptation SaaS est connectée. La facturation, les fournisseurs et les agents hébergés apparaîtront ici dans les phases ultérieures."
+  },
+  "ru": {
+    "Self-hosted workspace": "Самостоятельно размещённое рабочее пространство",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "Уровень адаптации SaaS подключён. Оплата, провайдеры и размещённые агенты появятся здесь на следующих этапах."
+  },
+  "es": {
+    "Self-hosted workspace": "Espacio de trabajo autoalojado",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "La capa de adaptación SaaS está conectada. La facturación, los proveedores y los agentes alojados aparecerán aquí en fases posteriores."
+  },
+  "pt-BR": {
+    "Self-hosted workspace": "Workspace auto-hospedado",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "A camada de adaptação SaaS está conectada. Faturamento, provedores e agentes hospedados aparecerão aqui em fases posteriores."
+  },
+  "it": {
+    "Self-hosted workspace": "Workspace self-hosted",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "Il livello di adattamento SaaS è collegato. Fatturazione, provider e agenti ospitati compariranno qui nelle fasi successive."
+  },
+  "tr": {
+    "Self-hosted workspace": "Kendi barındırılan çalışma alanı",
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS uyum katmanı bağlandı. Faturalandırma, sağlayıcılar ve barındırılan ajanlar sonraki aşamalarda burada görünecek."
+  }
+}

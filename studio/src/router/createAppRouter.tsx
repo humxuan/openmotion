@@ -82,6 +82,7 @@ export function createAppRouteObjects(shellElement: ReactNode): RouteObject[] {
         leaf('mcp-setup', 'mcp'),
         leaf('mcp-setup/:client', 'mcp'),
         leaf('templates', 'templates'),
+        leaf('saas', 'saas'),
         leaf('editor', 'editor'),
         leaf('editor/:projectId', 'editor'),
         leaf('404', 'not-found'),

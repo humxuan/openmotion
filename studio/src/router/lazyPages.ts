@@ -27,6 +27,7 @@ export const LAZY_PAGE_MODULE_PATHS = [
   'motion/BrandKitPage.tsx',
   'motion/ConnectionDialog.tsx',
   'motion/NotFoundPage.tsx',
+  'saas/SaasScaffoldPage.tsx',
 ] as const;
 
 export type LazyPageKey =
@@ -48,7 +49,8 @@ export type LazyPageKey =
   | 'mcp'
   | 'brandKit'
   | 'connectionDialog'
-  | 'notFound';
+  | 'notFound'
+  | 'saas';
 
 const preloaders = new Map<LazyPageKey, () => Promise<unknown>>();
 
@@ -168,4 +170,8 @@ export const LazyConnectionDialog = lazyPage('connectionDialog', () =>
 
 export const LazyNotFoundPage = lazyPage('notFound', () =>
   import('../motion/NotFoundPage').then(module => ({ default: module.NotFoundPage })),
+);
+
+export const LazySaasScaffoldPage = lazyPage('saas', () =>
+  import('../saas/SaasScaffoldPage').then(module => ({ default: module.SaasScaffoldPage })),
 );

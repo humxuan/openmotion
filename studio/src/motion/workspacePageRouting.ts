@@ -31,10 +31,10 @@ export { findTemplateCollection, type TemplateCollection } from './templateColle
 export const defaultDesignScene = 'prototype';
 export type DesignSceneTarget = DesignScenarioId | 'projects';
 export type ScenarioWorkspaceMode = 'manual' | 'agent';
-export type WorkspacePage = ExploreFilters & { notFound: boolean; superAgent: boolean; motion: boolean; cinemaLanding?: true; cinemaTemplate?: string | null; designScene?: DesignSceneTarget | null; designProject?: string | null; soundTab?: SoundTabId | null; specialty: TechniqueStudio | null; assetId: string | null; assetVersion: string | null; explore: boolean; scenarioHub: boolean; scenarioCategory: ScenarioCategory | null; scenario: ScenarioId | null; scenarioRun: string | null; scenarioStep: string | null; scenarioMode: ScenarioWorkspaceMode | null; studio: StudioDestination | null; settings: SettingsSection | null; assets: boolean; skills: boolean; skillCategory: SkillCategory | null; skill: string | null; templates: boolean; templateCollection: TemplateCollection | null; templateIndustry?: string; modelOverview: string | null; modelHub: string | null; creators: boolean; creator: string | null; mcpInSettings: boolean; mcpExample?: string | null; client: McpClient; setup: 'agent' | 'manual'; provider: string | null; template: string | null; brandKit: string | null };
+export type WorkspacePage = ExploreFilters & { notFound: boolean; superAgent: boolean; motion: boolean; cinemaLanding?: true; cinemaTemplate?: string | null; designScene?: DesignSceneTarget | null; designProject?: string | null; soundTab?: SoundTabId | null; specialty: TechniqueStudio | null; assetId: string | null; assetVersion: string | null; explore: boolean; scenarioHub: boolean; scenarioCategory: ScenarioCategory | null; scenario: ScenarioId | null; scenarioRun: string | null; scenarioStep: string | null; scenarioMode: ScenarioWorkspaceMode | null; studio: StudioDestination | null; settings: SettingsSection | null; assets: boolean; skills: boolean; skillCategory: SkillCategory | null; skill: string | null; templates: boolean; templateCollection: TemplateCollection | null; templateIndustry?: string; modelOverview: string | null; modelHub: string | null; creators: boolean; creator: string | null; mcpInSettings: boolean; mcpExample?: string | null; client: McpClient; setup: 'agent' | 'manual'; provider: string | null; template: string | null; brandKit: string | null; saas: boolean };
 
 export function changesWorkspaceDestination(patch: Partial<WorkspacePage>): boolean {
-  return ['notFound', 'superAgent', 'explore', 'motion', 'cinemaLanding', 'designScene', 'scenario', 'scenarioHub', 'studio', 'modelOverview', 'modelHub', 'specialty', 'assets', 'skills', 'settings'].some(key => key in patch);
+  return ['notFound', 'superAgent', 'explore', 'motion', 'cinemaLanding', 'designScene', 'scenario', 'scenarioHub', 'studio', 'modelOverview', 'modelHub', 'specialty', 'assets', 'skills', 'settings', 'saas'].some(key => key in patch);
 }
 
 export function readWorkspacePage(search: string, hash = '', pathname = ''): WorkspacePage {
@@ -74,6 +74,7 @@ export function readWorkspacePage(search: string, hash = '', pathname = ''): Wor
       setup: 'agent',
       provider: null,
       template: null,
+      saas: false,
     };
   }
   const effectiveSearch = pathname && pathname !== '/' ? spaPathnameToSearch(pathname, search) : search;
@@ -133,7 +134,8 @@ export function readWorkspacePage(search: string, hash = '', pathname = ''): Wor
     client: mcpClients.find(value => value.id === query.get('host'))?.id ?? 'codex',
     setup: query.get('setup') === 'manual' ? 'manual' : 'agent',
     provider: settings === 'providers' ? query.get('provider') || null : null,
-    template: query.get('template') || null };
+    template: query.get('template') || null,
+    saas: page === 'saas' };
 }
 
 export function workspacePageHref(href: string, patch: Partial<WorkspacePage>): string {
@@ -180,6 +182,7 @@ export function workspacePageHref(href: string, patch: Partial<WorkspacePage>): 
     page.specialty = patch.specialty ?? null;
     page.assets = Boolean(patch.assets);
     page.skills = Boolean(patch.skills);
+    page.saas = Boolean(patch.saas);
     page.settings = patch.settings ?? null;
     page.mcpInSettings = page.settings === 'mcp' && Boolean(patch.mcpInSettings);
   } else if ('soundTab' in patch) {
@@ -261,6 +264,8 @@ export function workspacePageHref(href: string, patch: Partial<WorkspacePage>): 
   } else if (page.settings) {
     url.pathname = `/settings/${encodeURIComponent(page.settings)}`;
     if (page.settings === 'providers' && page.provider) url.searchParams.set('provider', page.provider);
+  } else if (page.saas) {
+    url.pathname = '/saas';
   } else if (page.templates && /^\/templates\/?$/.test(originalPathname)) {
     url.pathname = '/templates';
   } else if (retainedProject) {

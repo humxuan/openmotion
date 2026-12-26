@@ -33,6 +33,7 @@ import {
   LazyModelOverview,
   LazyMotionStudioPage,
   LazyNotFoundPage,
+  LazySaasScaffoldPage,
   LazyScenarioHub,
   LazyScenarioWorkspace,
   LazySettingsCenter,
@@ -251,6 +252,14 @@ export function RouteViewport({
         <div className="om-explore-host">
           <RouteSurface>
             <LazyNotFoundPage onExplore={openHome} />
+          </RouteSurface>
+        </div>
+      )}
+
+      {page.saas && !templatesPage && !settings && (
+        <div className="om-explore-host">
+          <RouteSurface>
+            <LazySaasScaffoldPage />
           </RouteSurface>
         </div>
       )}

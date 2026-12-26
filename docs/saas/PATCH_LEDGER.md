@@ -15,7 +15,7 @@
 
 | # | 文件 | 改动摘要 | 理由 | 上游 base | 最近冲突版本 | 备注 / 收敛计划 |
 |---|------|---------|------|-----------|-------------|----------------|
-| 1 | `src/infra/config.ts` | 增加 `MODEL_GATEWAY_MODE=own` 与 SaaS env 合并点 | 配置扩展 | `f73f80b6` | - | 新 env 放 `config.saas.ts`，此处只加一行 merge |
+| 1 | `src/infra/config.ts` | 增加 `MODEL_GATEWAY_MODE=own` 与 SaaS env 合并点 | 配置扩展 | `f73f80b6` | - | S0 已加 1 行 import + 类型交集 + `parseSaasConfig(env)` spread；后续保持只加 merge |
 | 2 | `src/services/model-gateway.ts` | `providerId` 加 `own`；`createPlatformModelGateway` 加 `own` 分支 | 自建渠道网关 | `f73f80b6` | - | 尽量用 Registry 扩展 + 包装，缩小对 union 的改动 |
 | 3 | `src/entrypoints/api.ts` | 装配 OwnModelGateway / billing / agent / 支付回调；去 AMR 调用 | 入口装配 | `f73f80b6` | - | 装配逻辑集中在单函数，冲突只在这一处 |
 | 4 | `src/entrypoints/worker.ts` | media worker 装配 OwnModelGateway；agent worker 分支 | 入口装配 | `f73f80b6` | - | 同上 |
@@ -27,6 +27,17 @@
 | 10 | `shared/hosted-template-catalog.ts` / `shared/repository-media.ts` | origin 改 env | 内容去耦 | `f73f80b6` | - | 只改 URL 来源 |
 | 11 | Studio：account/entitlement 相关组件 | 改本地订阅/额度、去促销 | UI 去云化 | `f73f80b6` | - | 收敛到 `studio/src/saas/` 适配层 |
 | 12 | Studio：ModelSettings/ModelHub 等 | 本地 provider/BYOK | UI 渠道 | `f73f80b6` | - | 只改数据源入口 |
+| 13 | `src/db/migrate.ts` | 主迁移后追加第二遍 SaaS 迁移（`__drizzle_migrations_saas`，空 journal 跳过） | 独立 SaaS 迁移序列 | `f73f80b6` | - | S0；新增常量、`resolveSaasMigrationOptions` 与一次 `migrate()` 调用 |
+| 14 | `shared/spa-routes.ts` | `SPA_ROUTE_PREFIXES` 增加 `/saas`；`spaPathnameToSearch` 增加 `saas` 映射 | `/saas` 示例入口 | `f73f80b6` | - | S0 |
+| 15 | `shared/workspace-url.ts` | `isWorkspaceSettingsPage` 识别 `saas` 页 | 独立页面判定 | `f73f80b6` | - | S0 |
+| 16 | `studio/src/router/createAppRouter.tsx` | 新增 `saas` leaf | 路由注册 | `f73f80b6` | - | S0 |
+| 17 | `studio/src/router/routeRegistry.ts` | 新增 `saas` 路由定义并计入 `isWorkspacePageOpen` | 路由元数据 | `f73f80b6` | - | S0 |
+| 18 | `studio/src/router/lazyPages.ts` | 注册 `saas/SaasScaffoldPage.tsx` 懒加载 | 适配层入口 | `f73f80b6` | - | S0 |
+| 19 | `studio/src/router/RouteViewport.tsx` | 渲染 `LazySaasScaffoldPage` | 适配层入口 | `f73f80b6` | - | S0 |
+| 20 | `studio/src/motion/workspacePageRouting.ts` | `WorkspacePage.saas` 字段、`/saas` URL 往返 | 路由状态 | `f73f80b6` | - | S0 |
+| 21 | `studio/src/i18n/manifest.ts` | 注册 `studio/src/i18n/saas-ui.json` | 新 i18n 模块 | `f73f80b6` | - | S0；JSON 为新增文件 |
+| 22 | `package.json` | 新增 `saas:smoke` 脚本 | 冒烟入口 | `f73f80b6` | - | S0；前序 `start:local` 同属 fork 改动 |
+| 23 | `tests/spa-routes.test.ts` / `studio/src/router/appRouter.test.tsx` / `studio/src/shellBoundary.test.ts` | 覆盖 `/saas` 路由断言 | 路由测试 | `f73f80b6` | - | S0 |
 
 新增、删除行时保持表格结构；`上游 base` 填该补丁最初基于的上游 commit，便于 `git range-diff` 追踪补丁是否失效。
 
