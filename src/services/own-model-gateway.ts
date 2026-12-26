@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { Modality, Model } from '../../shared/gateway.ts';
-import { NoopBillingHooks, type BillingHooks } from '../billing/hooks.ts';
+import { LedgerBillingHooks, NoopBillingHooks, type BillingHooks } from '../billing/hooks.ts';
+import { BillingError } from '../billing/errors.ts';
+import type { BillingService } from '../billing/service.ts';
+import { createBillingServiceForDb } from '../billing/runtime.ts';
 import { createDb, createDbPool, type Database } from '../db/client.ts';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as saasSchema from '../db/schema/saas/index.ts';
@@ -56,6 +59,8 @@ export interface OwnModelGatewayOptions {
   /** Override `PROVIDER_MOCK_ENABLED` (defaults to config value, or true when no config is supplied). */
   mockEnabled?: boolean;
   billingHooks?: BillingHooks;
+  /** Ledger-backed billing service used for the local subscription/credit summary. */
+  billing?: BillingService;
 }
 
 interface CatalogModelRow {
@@ -174,6 +179,7 @@ export class OwnModelGateway implements PlatformModelGateway {
   private readonly mockEnabled: boolean;
   private readonly allowedHosts: string[];
   private readonly billingHooks: BillingHooks;
+  private billingService?: BillingService;
   private readonly credentials: ProviderCredentialService;
   private db?: Database;
   private pool?: ReturnType<typeof createDbPool>;
@@ -194,6 +200,7 @@ export class OwnModelGateway implements PlatformModelGateway {
       ?? (options.config === undefined);
     this.allowedHosts = parseAllowedHosts(options.config?.PROVIDER_ALLOWED_HOSTS);
     this.billingHooks = options.billingHooks ?? new NoopBillingHooks();
+    this.billingService = options.billing;
     this.credentials = options.credentials ?? new ProviderCredentialService({
       db: options.db,
       getDb: options.db ? undefined : () => this.getDb(),
@@ -350,7 +357,8 @@ export class OwnModelGateway implements PlatformModelGateway {
 
   async submitTask(ctx: GatewayCallContext, input: GatewaySubmitInput): Promise<{ remoteTaskId: string }> {
     const route = parseModelRoute(input.modelId);
-    if (route.provider === 'mock' || route.provider === 'opendesign') {
+    const isMockRoute = route.provider === 'mock' || route.provider === 'opendesign';
+    if (isMockRoute) {
       if (!this.mockEnabled) {
         throw new GatewayError(
           'provider_not_configured',
@@ -358,13 +366,13 @@ export class OwnModelGateway implements PlatformModelGateway {
           { status: 503 },
         );
       }
-      return this.mockGateway.submitTask(ctx, { ...input, modelId: route.modelId });
-    }
-    if (!findProviderDefinition(route.provider)) {
-      throw new GatewayError('invalid_request', `Unknown model provider '${route.provider}'.`, { status: 400 });
-    }
-    if (this.config?.PROVIDER_KILL_SWITCH) {
-      throw new GatewayError('provider_kill_switch', undefined, { status: 503 });
+    } else {
+      if (!findProviderDefinition(route.provider)) {
+        throw new GatewayError('invalid_request', `Unknown model provider '${route.provider}'.`, { status: 400 });
+      }
+      if (this.config?.PROVIDER_KILL_SWITCH) {
+        throw new GatewayError('provider_kill_switch', undefined, { status: 503 });
+      }
     }
     const billingCtx = {
       workspaceId: ctx.workspaceId,
@@ -372,16 +380,26 @@ export class OwnModelGateway implements PlatformModelGateway {
       modality: input.modality,
       provider: route.provider,
       modelId: route.modelId,
+      prompt: input.prompt,
+      parameters: input.parameters,
     };
     let holdId: string | undefined;
+    const billingHooks = this.resolveBillingHooks();
     try {
-      const hold = await this.billingHooks.assertAndHold(billingCtx);
+      const hold = await billingHooks.assertAndHold(billingCtx);
       if (hold && typeof hold === 'object') holdId = hold.holdId;
     } catch (error) {
       if (error instanceof GatewayError) throw error;
+      if (error instanceof BillingError) {
+        throw new GatewayError(error.code, error.message, { status: error.status });
+      }
       throw new GatewayError('insufficient_credits', error instanceof Error ? error.message : undefined, { status: 402 });
     }
     try {
+      if (isMockRoute) {
+        const submitted = await this.mockGateway.submitTask(ctx, { ...input, modelId: route.modelId });
+        return { remoteTaskId: submitted.remoteTaskId };
+      }
       const resolved = await resolveProviderAdapter(route.provider, {
         credentials: this.credentials,
         workspaceId: ctx.workspaceId,
@@ -401,7 +419,7 @@ export class OwnModelGateway implements PlatformModelGateway {
       const submitted = await resolved.adapter.submit(nativeInput, resolved.runtime);
       return { remoteTaskId: `own:${route.provider}:${submitted.remoteTaskId}` };
     } catch (error) {
-      await Promise.resolve(this.billingHooks.release?.({ ...billingCtx, ...(holdId ? { holdId } : {}), reason: 'submit_failed' })).catch(() => undefined);
+      await Promise.resolve(billingHooks.release?.({ ...billingCtx, ...(holdId ? { holdId } : {}), reason: 'submit_failed' })).catch(() => undefined);
       if (error instanceof GatewayError) throw error;
       if (error instanceof ProviderHttpError) throw gatewayErrorFromProviderError(error);
       throw new GatewayError(
@@ -485,8 +503,35 @@ export class OwnModelGateway implements PlatformModelGateway {
     return Promise.reject(new GatewayError('provider_error', 'Generation output has no downloadable content.', { status: 502 }));
   }
 
-  /** Local placeholder subscription summary until S4 wires billing accounts and ledgers. */
-  async getBillingSummary(_ctx: GatewayCallContext): Promise<GatewayBillingSummary> {
+  /** Lazily build the ledger-backed billing service for worker gateways that use a lazy DB. */
+  private resolveBillingService(): BillingService | undefined {
+    if (this.billingService) return this.billingService;
+    if (!this.lazyDb || !this.config?.SAAS_BILLING_ENABLED) return undefined;
+    const db = this.getDb();
+    if (!db) return undefined;
+    this.billingService = createBillingServiceForDb(db, this.config);
+    return this.billingService;
+  }
+
+  private resolveBillingHooks(): BillingHooks {
+    if (!(this.billingHooks instanceof NoopBillingHooks)) return this.billingHooks;
+    const billing = this.resolveBillingService();
+    return billing ? new LedgerBillingHooks(billing) : this.billingHooks;
+  }
+
+  /** Local subscription/credit summary from the SaaS billing ledger when wiring is enabled. */
+  async getBillingSummary(ctx: GatewayCallContext): Promise<GatewayBillingSummary> {
+    const billing = this.resolveBillingService();
+    if (billing) {
+      const summary = await billing.getGatewaySummary(ctx.workspaceId);
+      return {
+        plan: summary.plan,
+        planCode: summary.planCode,
+        mediaEntitlement: summary.mediaEntitlement,
+        hasBalance: summary.hasBalance,
+        credits: summary.credits,
+      };
+    }
     return {
       plan: this.plan,
       mediaEntitlement: 'included',
@@ -505,27 +550,96 @@ export class OwnModelGateway implements PlatformModelGateway {
   ): Promise<TranscriptSegment[]> {
     const requested = input.modelId?.trim();
     const route = requested ? parseModelRoute(requested) : { provider: 'self-hosted', modelId: 'faster-whisper-large-v3' };
-    if (route.provider === 'mock' || route.provider === 'opendesign') {
-      if (this.mockEnabled) return this.mockGateway.transcribeAudio?.(ctx, input) ?? [];
+    const isMockRoute = route.provider === 'mock' || route.provider === 'opendesign';
+    if (isMockRoute && !this.mockEnabled) {
       throw new GatewayError('provider_not_configured', 'The legacy mock provider is disabled.', { status: 503 });
     }
-    const resolved = await resolveProviderAdapter(route.provider, {
-      credentials: this.credentials,
-      workspaceId: ctx.workspaceId,
-      allowedHosts: this.allowedHosts,
-      signal: ctx.signal,
-      fetchImpl: this.fetchImpl,
-    });
-    if (!resolved?.adapter.transcribe) {
-      throw new GatewayError(
-        'provider_not_configured',
-        `No transcription provider is configured for '${route.provider}'. Configure SELF_HOSTED_BASE_URL for Whisper-compatible ASR.`,
-        { status: 503 },
-      );
+    let asrRefId: string | undefined;
+    const billing = this.resolveBillingService();
+    if (billing) {
+      asrRefId = randomUUID();
+      try {
+        await billing.authorizeAsrAndHold({
+          workspaceId: ctx.workspaceId,
+          refId: asrRefId,
+          provider: route.provider,
+          modelId: route.modelId,
+          bytes: input.audioWav.byteLength,
+        });
+      } catch (error) {
+        if (error instanceof BillingError) {
+          throw new GatewayError(error.code, error.message, { status: error.status });
+        }
+        throw error;
+      }
     }
-    return resolved.adapter.transcribe(input.audioWav, {
-      model: route.modelId,
-      ...(input.language ? { language: input.language } : {}),
-    }, resolved.runtime);
+    try {
+      let segments: TranscriptSegment[];
+      if (isMockRoute) {
+        segments = await this.mockGateway.transcribeAudio?.(ctx, input) ?? [];
+      } else {
+        const resolved = await resolveProviderAdapter(route.provider, {
+          credentials: this.credentials,
+          workspaceId: ctx.workspaceId,
+          allowedHosts: this.allowedHosts,
+          signal: ctx.signal,
+          fetchImpl: this.fetchImpl,
+        });
+        if (!resolved?.adapter.transcribe) {
+          throw new GatewayError(
+            'provider_not_configured',
+            `No transcription provider is configured for '${route.provider}'. Configure SELF_HOSTED_BASE_URL for Whisper-compatible ASR.`,
+            { status: 503 },
+          );
+        }
+        segments = await resolved.adapter.transcribe(input.audioWav, {
+          model: route.modelId,
+          ...(input.language ? { language: input.language } : {}),
+        }, resolved.runtime);
+      }
+      if (billing && asrRefId) {
+        await billing.settleAsr({
+          workspaceId: ctx.workspaceId,
+          refId: asrRefId,
+          seconds: 0.1,
+        }).catch(() => undefined);
+      }
+      return segments;
+    } catch (error) {
+      if (billing && asrRefId) {
+        await billing.releaseJob({
+          workspaceId: ctx.workspaceId,
+          refType: 'asr',
+          refId: asrRefId,
+          reason: 'asr_failed',
+        }).catch(() => undefined);
+      }
+      throw error;
+    }
+  }
+
+  async settleBillingJob(input: {
+    workspaceId: string;
+    jobId: string;
+    modality?: Modality;
+    provider?: string;
+    modelId?: string;
+    usage?: Record<string, unknown>;
+  }): Promise<void> {
+    const billing = this.resolveBillingService();
+    if (billing) {
+      await billing.settleJob(input);
+      return;
+    }
+    await this.billingHooks.settleJob?.(input);
+  }
+
+  async releaseBillingJob(input: { workspaceId: string; jobId: string; reason?: string }): Promise<void> {
+    const billing = this.resolveBillingService();
+    if (billing) {
+      await billing.releaseJob({ workspaceId: input.workspaceId, jobId: input.jobId, ...(input.reason ? { reason: input.reason } : {}) });
+      return;
+    }
+    await this.billingHooks.releaseJob?.(input);
   }
 }

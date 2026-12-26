@@ -34,6 +34,7 @@ import type { JobProgressEvent, ProjectEvent, RenderWorkerHealth } from '../cont
 import type { RenderExportJobName, RenderExportPayloadMap } from '../contracts/jobs.ts';
 import type { StoragePort } from '../contracts/storage.ts';
 import type { Database } from '../db/client.ts';
+import type { BillingService } from '../billing/service.ts';
 import { asUpdate } from '../db/helpers.ts';
 import { jobs } from '../db/schema/jobs.ts';
 import { projectFiles, projectVersionFiles } from '../db/schema/project-files.ts';
@@ -203,6 +204,7 @@ export function selectReferencedMediaCandidates(
 }
 
 export interface RenderExportDeps {
+  readonly billing?: BillingService;
   readonly scratchLimitBytes?: number;
   readonly scratchEnforce?: boolean;
   readonly executionAdapter?: RenderExecutionAdapter;
@@ -1319,6 +1321,7 @@ export async function processExportRenderJob(
         durationMs: Math.max(0, Date.now() - startedMs),
         technicalCheck: 'unknown',
       });
+      await deps.billing?.releaseJob({ workspaceId, refType: 'render', refId: jobId, reason: 'render_cancelled' }).catch(() => undefined);
       return { jobId, state: 'cancelled' };
     }
 
@@ -1329,6 +1332,17 @@ export async function processExportRenderJob(
       terminalAt: finishNow,
       durationMs,
       technicalCheck: format === 'mp4' && verificationReport?.status === 'passed' ? 'passed' : 'unknown',
+    });
+    await deps.billing?.meterRenderCompletion({
+      workspaceId,
+      jobId,
+      seconds: Math.max(0.1, durationMs / 1000),
+      exports: 1,
+    }).catch((error) => {
+      deps.logger.warn('Failed to settle render billing', {
+        jobId,
+        error: error instanceof Error ? error.message : String(error),
+      });
     });
     return { jobId, state: 'completed', ...resultJson };
   } catch (error) {
@@ -1388,6 +1402,7 @@ export async function processExportRenderJob(
             ...(!cancelled ? { failureStage, errorCode: failureCode } : {}),
           });
         }
+        await deps.billing?.releaseJob({ workspaceId, refType: 'render', refId: jobId, reason: cancelled ? 'render_cancelled' : 'render_failed' }).catch(() => undefined);
         throw error;
       }
       if (isCancelled) {
@@ -1447,6 +1462,7 @@ export async function processExportRenderJob(
         });
       }
     }
+    await deps.billing?.releaseJob({ workspaceId, refType: 'render', refId: jobId, reason: 'render_failed' }).catch(() => undefined);
     throw error;
   } finally {
     stopGuard?.();

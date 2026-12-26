@@ -41,6 +41,16 @@ export interface CloudWorkspaceSummary {
   externalWorkspaceId?: string | null;
 }
 
+export interface CloudCreditsSummary {
+  balanceMicro: number;
+  heldMicro: number;
+  availableMicro: number;
+  balanceCredits: number;
+  heldCredits: number;
+  availableCredits: number;
+  unit: 'micro_credit';
+}
+
 export interface CloudAccountSummary extends AccountSummary {
   userId?: string;
   appUserId?: string | null;
@@ -50,6 +60,11 @@ export interface CloudAccountSummary extends AccountSummary {
   activeWorkspace?: CloudWorkspaceSummary | null;
   workspaces?: CloudWorkspaceSummary[];
   mediaEntitlement?: 'included' | 'not-included' | 'unknown';
+  planCode?: string;
+  planName?: string;
+  credits?: CloudCreditsSummary;
+  subscription?: Record<string, unknown> | null;
+  spend?: Record<string, unknown>;
   modelGateway?: {
     provider: string;
     mode: 'opendesign' | 'mock' | 'own';
@@ -99,9 +114,14 @@ interface CloudSummaryApiResponse {
   workspaces?: CloudWorkspaceSummary[];
   billing?: {
     plan?: string;
+    planCode?: string;
+    planName?: string;
     mediaEntitlement?: 'included' | 'not-included' | 'unknown';
     hasBalance?: boolean;
     balanceUsd?: number | null;
+    credits?: CloudCreditsSummary;
+    subscription?: Record<string, unknown> | null;
+    spend?: Record<string, unknown>;
     quota?: AccountSummary['quota'];
     unavailable?: boolean;
   };
@@ -157,11 +177,16 @@ function normalizeAccountSummary(raw: CloudSummaryApiResponse): CloudAccountSumm
       upgradeHandoffEnabled: raw.upgradeHandoffEnabled,
       activeWorkspace: raw.activeWorkspace,
       workspaces: raw.workspaces,
+      planCode: raw.billing?.planCode ?? raw.plan,
+      planName: raw.billing?.planName,
+      credits: raw.billing?.credits,
+      subscription: raw.billing?.subscription ?? null,
+      spend: raw.billing?.spend,
       modelGateway: raw.modelGateway,
     };
   }
   const authenticated = Boolean(raw.authenticated && raw.user);
-  const plan = raw.billing?.plan ?? raw.user?.planTier ?? undefined;
+  const plan = raw.billing?.planCode ?? raw.billing?.plan ?? raw.user?.planTier ?? undefined;
   return {
     state: authenticated ? 'signed-in' : 'signed-out',
     userId: raw.user?.id,
@@ -184,6 +209,11 @@ function normalizeAccountSummary(raw: CloudSummaryApiResponse): CloudAccountSumm
     activeWorkspace: raw.activeWorkspace ?? null,
     workspaces: Array.isArray(raw.workspaces) ? raw.workspaces : [],
     mediaEntitlement: raw.billing?.mediaEntitlement,
+    planCode: raw.billing?.planCode ?? plan,
+    planName: raw.billing?.planName,
+    credits: raw.billing?.credits,
+    subscription: raw.billing?.subscription ?? null,
+    spend: raw.billing?.spend,
     modelGateway: raw.modelGateway,
   };
 }
@@ -240,6 +270,11 @@ export function imageResolutionCap(account: CloudAccountSummary | null | undefin
   if (account?.state !== 'signed-in' || account.billingUnavailable) return undefined;
   const plan = account.plan?.trim().toLowerCase();
   if (!plan) return undefined;
+  // Self-hosted S4 billing: local plan codes map to the export resolution ceilings.
+  if (account.credits) {
+    if (plan === 'free' || plan === 'starter') return '2K';
+    if (plan === 'pro' || plan === 'team') return '4K';
+  }
   if (plan === 'plus' || plan === 'go plus' || plan === 'go_plus') {
     if (modelId === 'gpt-image-2') return '2K';
     return modelId && /gpt[-_\s]?image[-_\s]?2\.0|gpt[-_\s]?2\.0/i.test(modelId) ? '2K' : '1K';
@@ -418,6 +453,12 @@ function formatUsd(value: string | null | undefined): string {
   return Number.isFinite(amount) ? '$' + amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—';
 }
 
+export function formatCredits(value: number | null | undefined): string {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+    : '—';
+}
+
 type SubscriptionLinkElement = 'manage_subscription' | 'view_plans' | 'open_console' | 'recharge';
 type SubscriptionLinkBuilder = (source: string, element: SubscriptionLinkElement) => {
   href: string;
@@ -442,11 +483,12 @@ function PlanUsagePanel({
   // Light mode matches the OpenDesign console plan card; dark mode keeps the Studio card.
   const consoleLook = useShownStudioTheme() === 'light';
   // Before the first billing read the summary has no plan yet: show a dash, not Free, and offer no Upgrade.
-  const planName = !account.plan
-    ? '—'
-    : account.plan.toLowerCase() === 'free'
-      ? t('Free plan')
-      : account.plan.charAt(0).toUpperCase() + account.plan.slice(1);
+  const planName = account.planName?.trim()
+    || (!account.plan
+      ? '—'
+      : account.plan.toLowerCase() === 'free'
+        ? t('Free plan')
+        : account.plan.charAt(0).toUpperCase() + account.plan.slice(1));
   const upgrade = upgradable && (
     consoleLook ? (
       <a className="om-plan-usage-upgrade" {...subscriptionLink('openmotion_manage_subscription', 'view_plans')}>
@@ -491,9 +533,9 @@ function PlanUsagePanel({
       )}
       <div className="om-plan-usage-quotas">
         <div className="om-plan-usage-quota" data-quota="balance">
-          <h3 className="om-subtitle">{t('Available balance')}</h3>
+          <h3 className="om-subtitle">{t(account.credits ? 'Available credits balance' : 'Available balance')}</h3>
           <div className="om-plan-usage-figure">
-            <strong>{formatUsd(account.balance)}</strong>
+            <strong>{account.credits ? formatCredits(account.credits.availableCredits) : formatUsd(account.balance)}</strong>
             {consoleLook ? (
               <a className="om-plan-usage-recharge" {...subscriptionLink('openmotion_manage_subscription', 'recharge')}>
                 {t('Top up')}
@@ -730,12 +772,16 @@ export function AccountSettings({
   const named = Boolean(name) && name!.toLowerCase() !== email?.toLowerCase();
   const showWorkspaces = workspaces.length > 1;
   const displayPlanName =
-    signedIn && !account?.billingUnavailable && isDisplayablePlan(account?.plan)
-      ? planLabel(account.plan, t, { suffix: false })
+    signedIn && !account?.billingUnavailable
+      ? account?.planName?.trim() || (isDisplayablePlan(account?.plan) ? planLabel(account.plan, t, { suffix: false }) : null)
       : null;
   const displayBalance =
-    signedIn && !account?.billingUnavailable && account?.balance != null
-      ? formatUsd(account.balance)
+    signedIn && !account?.billingUnavailable
+      ? account?.credits
+        ? `${formatCredits(account.credits.availableCredits)} ${t('Credits left')}`
+        : account?.balance != null
+          ? formatUsd(account.balance)
+          : null
       : null;
 
   return (

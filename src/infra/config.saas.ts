@@ -88,6 +88,18 @@ export const saasEnvSchema = z.object({
   OPENAI_COMPAT_API_KEY: optionalString,
   SELF_HOSTED_BASE_URL: optionalUrl,
   SELF_HOSTED_PROVIDER_TOKEN: optionalString,
+
+  // ---------------------------------------------------------------------------
+  // S4 billing ledger (all optional; defaults match the blueprint)
+  // ---------------------------------------------------------------------------
+  BILLING_CURRENCY: optionalString,
+  BILLING_GRACE_DAYS: optionalInt,
+  BILLING_DEFAULT_PLAN: optionalString,
+  CREDIT_MICRO_PER_CREDIT: optionalInt,
+  BILLING_TIMEZONE: optionalString,
+  BILLING_PRORATION_MODE: optionalString,
+  CREDIT_EXPIRY_REMIND_DAYS: optionalString,
+  CREDIT_PLAN_GRANT_ROLLOVER: booleanEnv.default(false),
 });
 
 export type SaasConfig = z.infer<typeof saasEnvSchema>;

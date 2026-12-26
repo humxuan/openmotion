@@ -46,7 +46,7 @@ import {
 } from './soundTabs';
 import { ComingSoonGuide } from './ComingSoonGuide';
 import { dayKey } from './generationLabels';
-import { formatGenerationJobError, jobBillingAction } from './jobErrors';
+import { formatGenerationJobError, jobBillingAction, jobErrorCode } from './jobErrors';
 import { useWorkspaceChrome } from './WorkspaceFrame';
 import { GeneratingWaveform, InteractiveWaveform } from './SoundWaveforms';
 import { useAudioWaveforms } from './useAudioWaveforms';
@@ -232,7 +232,7 @@ function SoundFailedRow({
   const resumable = resumableJob(job);
   const cancelled = job.state === 'cancelled' && !job.savePending;
 
-  const diagnostic = formatGenerationJobError(job.error, t);
+  const diagnostic = formatGenerationJobError(job.error, t, jobErrorCode(job));
 
   const retrySave = async () => {
     if (!onRetrySave || retrying) return;

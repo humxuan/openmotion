@@ -72,6 +72,19 @@
 | 54 | Studio：`ModelSettings.tsx`、`useProviderDirectory.ts`、`gatewayClient.ts`、`AccountSettings.tsx`、`ProviderSetupNotice.tsx`、`studio/src/i18n/saas-ui.json` | 自有渠道列表/切换、BYOK 保存与删除、掩码提示；模式类型扩 `own`；新增 20 个文案键 ×10 语言 | S2 Studio 渠道与 BYOK | 待合并（feat/providers） | - | 旧单渠道响应仍兼容展示 |
 | 55 | `docs/mcp-phase1-tools.md` | 手册补充自有渠道、BYOK、reference 能力说明 | S2 MCP 手册同步 | 待合并（feat/providers） | - | - |
 | 56 | `tests/cloud/saas-providers.test.ts`（新增）、`saas-gateway.test.ts`、`saas-scaffold.test.ts`、`studio/src/motion/ModelSettings.test.tsx` | 覆盖加密/轮换/掩码、SSRF 与错误分类、SSE 流式、图像/视频/TTS、Kling JWT、OwnModelGateway 路由与 mock 兼容、BYOK 路由权限；更新旧断言 | S2 测试 | 待合并（feat/providers） | - | 云端测试无新增失败；Studio 组件测试 7 用例通过 |
+| 57 | `src/db/schema/saas/index.ts`、`src/db/migrations-saas/meta/_journal.json`（另新增 `src/db/schema/saas/billing.ts`、`src/db/migrations-saas/0001_saas_billing.sql`） | S4 新增 plans/credit_packs/subscriptions/payment_orders(+items/events/refunds)/credit_lots/credit_ledger/billing_accounts/usage_events/usage_holds 表与第二个 SaaS 迁移 | S4 计费账本 | 待合并（feat/billing） | - | 迁移只存在 `migrations-saas/`；远端 PG 已执行并校验幂等种子 |
+| 58 | `src/infra/config.saas.ts` | 新增 S4 计费 env（`SAAS_BILLING_ENABLED` 默认 false、币种/宽限/默认套餐/微积分换算/时区/proration/到期提醒/结转/日成本上限/急停），全部可选且有默认值 | S4 配置 | 待合并（feat/billing） | - | 不扩大上游 `config.ts` 补丁面 |
+| 59 | `src/services/model-gateway.ts` | `GatewayBillingSummary` 增 `planCode`/`credits` 展示投影；`PlatformModelGateway` 增可选 `settleBillingJob`/`releaseBillingJob` | S4 网关计费契约 | 待合并（feat/billing） | - | 可选方法保持旧网关兼容 |
+| 60 | `src/services/own-model-gateway.ts` | 提交/转写前 `assertAndHold`/`authorizeAsrAndHold`（含 mock 路由），失败 release、成功 settle；`getBillingSummary` 输出本地余额/套餐投影；BillingError 映射 402/403 GatewayError；worker `lazyDb` 网关在 `SAAS_BILLING_ENABLED` 时惰性构造 BillingService 结算终态 | S4 服务端唯一扣费入口 | 待合并（feat/billing） | - | 余额/权益不足在提交前拒绝 |
+| 61 | `src/workers/media-generate.ts` | 本地接口补 `settleBillingJob`/`releaseBillingJob`；任务完成/取消/失败终态结算或释放冻结 | S4 worker 结算 | 待合并（feat/billing） | - | 释放失败仅记录告警 |
+| 62 | `src/workers/render-export.ts` | `RenderExportDeps` 增可选 `billing`；成功计量渲染完成，取消/失败释放 hold | S4 渲染结算 | 待合并（feat/billing） | - | 可选依赖保持旧调用兼容 |
+| 63 | `src/workers/worker.ts` | `StartWorkerRuntimeOptions`/`MediaWorkerDeps`/`RenderWorkerDeps` 增可选 `billing`；render worker 在 `SAAS_BILLING_ENABLED` 时用 DB 构造 BillingService | S4 worker 装配 | 待合并（feat/billing） | - | media worker 使用网关注入的 billing hooks |
+| 64 | `src/entrypoints/api.ts` | 装配 BillingService/LedgerBillingHooks 注入 OwnModelGateway；挂载 `/motion-api/billing/*` 路由；导出与渲染 POST 前权益门禁（402/403）；启动时幂等 seed | S4 API 装配 | 待合并（feat/billing） | - | 未开启 billing 时保留 S1 占位行为 |
+| 65 | `src/routes/account.ts` | `/summary` 读取本地 subscriptions/credits/套餐名，返回 plan/credits/subscription/spend，替换 S1 占位；无 billing 时回退占位 | S4 账号摘要 | 待合并（feat/billing） | - | 不暴露内部主键或密钥 |
+| 66 | `src/mcp/tool-dispatcher.ts` | `openmotion_media_use(action=inspect)` 增加 `planCode` 与 `credits.availableCredits` 安全投影（不返回原始余额/密钥） | S4 MCP 手册同步 | 待合并（feat/billing） | - | - |
+| 67 | `docs/mcp-phase1-tools.md` | 补充 S4 本地套餐/额度 inspect 投影、错误码与计费读取端点说明 | S4 MCP 手册同步 | 待合并（feat/billing） | - | - |
+| 68 | Studio：`AccountSettings.tsx`、`jobErrors.ts`、`AssetCreationVisuals.tsx`、`AssetGenerationPlaceholder.tsx`、`SoundStudioWorkspace.tsx`、`studio/src/i18n/saas-ui.json` | 本地套餐/额度展示与分辨率上限、余额 0/计划限制/成本上限错误文案（新增 7 键 ×10 语言） | S4 Studio 额度 UI | 待合并（feat/billing） | - | 文案位于 `saas-ui.json`，`npm run check` 通过 |
+| 69 | `tests/cloud/saas-scaffold.test.ts`（另新增 `src/billing/*`、`tests/cloud/saas-billing.test.ts`） | 断言新增 env 默认值；新增账本不变量/幂等/并发冻结/到期回收/余额 0 拒绝/成本上限急停/订阅/权益/路由测试 | S4 测试 | 待合并（feat/billing） | - | 8 个账本与网关测试通过 |
 
 ## S1 grep 允许项（`open-design.ai|releases.open-design|r.open-design`，范围 `src shared gateway studio scripts`）
 

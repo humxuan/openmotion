@@ -14,6 +14,8 @@ import {
 } from '../contracts/jobs.ts';
 import type { StoragePort } from '../contracts/storage.ts';
 import { createDbHandle, type Database } from '../db/client.ts';
+import { createBillingServiceForDb } from '../billing/runtime.ts';
+import type { BillingService } from '../billing/service.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { startTempMetrics, sweepMediaTempDirs } from '../infra/temp-storage.ts';
 import { createLogger, type Logger } from '../infra/logger.ts';
@@ -59,6 +61,7 @@ export interface StartWorkerRuntimeOptions {
   readonly logger?: Logger;
   readonly workerId?: string;
   readonly modelGateway?: PlatformModelGateway;
+  readonly billing?: BillingService;
   readonly cloudTracking?: CloudTrackingHandle;
   readonly shutdownCoordinator?: ShutdownCoordinator;
   readonly installSignals?: boolean;
@@ -150,6 +153,7 @@ export interface MediaWorkerDeps {
   readonly modelGateway: PlatformModelGateway;
   readonly cloudTracking?: CloudTrackingHandle;
   readonly shutdown: ShutdownCoordinator;
+  readonly billing?: BillingService;
 }
 
 /**
@@ -284,6 +288,7 @@ export interface RenderWorkerDeps {
   readonly logger: Logger;
   readonly workerId: string;
   readonly cloudTracking?: CloudTrackingHandle;
+  readonly billing?: BillingService;
   readonly shutdown: ShutdownCoordinator;
 }
 
@@ -332,7 +337,7 @@ export async function startRenderWorker(deps: RenderWorkerDeps): Promise<{
   workers: Worker[];
   heartbeat: RenderHealthHeartbeatHandle;
 }> {
-  const { config, db, storage, eventBus, queues, logger, workerId, cloudTracking, shutdown } = deps;
+  const { config, db, storage, eventBus, queues, logger, workerId, cloudTracking, shutdown, billing } = deps;
   const concurrency = config.RENDER_CONCURRENCY;
   const isolated = config.RENDER_EXECUTION_MODE === 'isolated-fixtures';
   const fixtures = parseRenderFixtures(config.RENDER_FIXTURE_INPUTS);
@@ -391,6 +396,7 @@ export async function startRenderWorker(deps: RenderWorkerDeps): Promise<{
             logger: logger.child({ queue: queueName, bullJobId: job.id, jobName: name }),
             workerId,
             cloudTracking,
+            ...(billing ? { billing } : {}),
             concurrency,
             scratchLimitBytes: config.RENDER_SCRATCH_LIMIT_BYTES,
             scratchEnforce: config.RENDER_SCRATCH_ENFORCE,
@@ -556,6 +562,7 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
         shutdown,
       });
     } else {
+      const billing = options.billing ?? (config.SAAS_BILLING_ENABLED ? createBillingServiceForDb(dbHandle.db, config) : undefined);
       const started = await startRenderWorker({
         config,
         db: dbHandle.db,
@@ -566,6 +573,7 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
         workerId,
         cloudTracking,
         shutdown,
+        ...(billing ? { billing } : {}),
       });
       workers = started.workers;
     }

@@ -22,7 +22,14 @@
     "Workspace BYOK credential configured": "已配置工作区 BYOK 凭据",
     "Platform stored credential configured": "已配置平台存储凭据",
     "Environment credential configured": "已通过环境变量配置凭据",
-    "Provider not configured": "渠道未配置"
+    "Provider not configured": "渠道未配置",
+    "Available credits balance": "可用积分余额",
+    "Credits left": "剩余积分",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "积分不足。请充值或升级套餐后继续。",
+    "This action is not included in your current plan.": "当前套餐不包含此操作。",
+    "Your plan supports a lower resolution for this model.": "当前套餐对此模型仅支持较低分辨率。",
+    "Billing limit reached. Try again later or contact your administrator.": "已达到计费限额。请稍后再试或联系管理员。",
+    "Self-hosted plan": "自托管套餐"
   },
   "ja": {
     "Self-hosted workspace": "セルフホストワークスペース",
@@ -47,7 +54,14 @@
     "Workspace BYOK credential configured": "ワークスペース BYOK 認証情報が設定されています",
     "Platform stored credential configured": "プラットフォーム保存認証情報が設定されています",
     "Environment credential configured": "環境変数の認証情報が設定されています",
-    "Provider not configured": "プロバイダーが設定されていません"
+    "Provider not configured": "プロバイダーが設定されていません",
+    "Available credits balance": "利用可能なクレジット残高",
+    "Credits left": "残りクレジット",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "クレジットが不足しています。クレジットを追加するかプランをアップグレードして続行してください。",
+    "This action is not included in your current plan.": "現在のプランにはこの操作が含まれていません。",
+    "Your plan supports a lower resolution for this model.": "現在のプランでは、このモデルはより低い解像度のみサポートされています。",
+    "Billing limit reached. Try again later or contact your administrator.": "請求上限に達しました。しばらくしてから再試行するか、管理者にお問い合わせください。",
+    "Self-hosted plan": "セルフホストプラン"
   },
   "ko": {
     "Self-hosted workspace": "셀프 호스팅 워크스페이스",
@@ -72,7 +86,14 @@
     "Workspace BYOK credential configured": "워크스페이스 BYOK 자격 증명이 구성되었습니다",
     "Platform stored credential configured": "플랫폼 저장 자격 증명이 구성되었습니다",
     "Environment credential configured": "환경 변수 자격 증명이 구성되었습니다",
-    "Provider not configured": "공급자가 구성되지 않았습니다"
+    "Provider not configured": "공급자가 구성되지 않았습니다",
+    "Available credits balance": "사용 가능한 크레딧 잔액",
+    "Credits left": "남은 크레딧",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "크레딧이 부족합니다. 크레딧을 충전하거나 플랜을 업그레이드한 후 계속하세요.",
+    "This action is not included in your current plan.": "현재 플랜에는 이 작업이 포함되어 있지 않습니다.",
+    "Your plan supports a lower resolution for this model.": "현재 플랜에서는 이 모델에 대해 더 낮은 해상도만 지원됩니다.",
+    "Billing limit reached. Try again later or contact your administrator.": "과금 한도에 도달했습니다. 나중에 다시 시도하거나 관리자에게 문의하세요.",
+    "Self-hosted plan": "셀프 호스팅 플랜"
   },
   "de": {
     "Self-hosted workspace": "Selbstgehosteter Arbeitsbereich",
@@ -97,7 +118,14 @@
     "Workspace BYOK credential configured": "Workspace-BYOK-Anmeldedaten konfiguriert",
     "Platform stored credential configured": "Gespeicherte Plattform-Anmeldedaten konfiguriert",
     "Environment credential configured": "Umgebungs-Anmeldedaten konfiguriert",
-    "Provider not configured": "Anbieter nicht konfiguriert"
+    "Provider not configured": "Anbieter nicht konfiguriert",
+    "Available credits balance": "Verfügbares Guthaben in Credits",
+    "Credits left": "Verbleibende Credits",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "Nicht genügend Credits. Fügen Sie Credits hinzu oder aktualisieren Sie Ihren Plan, um fortzufahren.",
+    "This action is not included in your current plan.": "Diese Aktion ist in Ihrem aktuellen Plan nicht enthalten.",
+    "Your plan supports a lower resolution for this model.": "Ihr Plan unterstützt für dieses Modell nur eine niedrigere Auflösung.",
+    "Billing limit reached. Try again later or contact your administrator.": "Abrechnungslimit erreicht. Versuchen Sie es später erneut oder wenden Sie sich an Ihren Administrator.",
+    "Self-hosted plan": "Selbstgehosteter Plan"
   },
   "fr": {
     "Self-hosted workspace": "Espace de travail auto-hébergé",
@@ -122,7 +150,14 @@
     "Workspace BYOK credential configured": "Identifiants BYOK de l’espace de travail configurés",
     "Platform stored credential configured": "Identifiants stockés de la plateforme configurés",
     "Environment credential configured": "Identifiants d’environnement configurés",
-    "Provider not configured": "Fournisseur non configuré"
+    "Provider not configured": "Fournisseur non configuré",
+    "Available credits balance": "Solde de crédits disponible",
+    "Credits left": "Crédits restants",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "Crédits insuffisants. Ajoutez des crédits ou passez à un forfait supérieur pour continuer.",
+    "This action is not included in your current plan.": "Cette action n’est pas incluse dans votre forfait actuel.",
+    "Your plan supports a lower resolution for this model.": "Votre forfait prend en charge une résolution inférieure pour ce modèle.",
+    "Billing limit reached. Try again later or contact your administrator.": "Limite de facturation atteinte. Réessayez plus tard ou contactez votre administrateur.",
+    "Self-hosted plan": "Forfait auto-hébergé"
   },
   "ru": {
     "Self-hosted workspace": "Самостоятельно размещённое рабочее пространство",
@@ -147,7 +182,14 @@
     "Workspace BYOK credential configured": "Настроены BYOK-учётные данные рабочего пространства",
     "Platform stored credential configured": "Настроены сохранённые учётные данные платформы",
     "Environment credential configured": "Настроены учётные данные из окружения",
-    "Provider not configured": "Провайдер не настроен"
+    "Provider not configured": "Провайдер не настроен",
+    "Available credits balance": "Доступный баланс кредитов",
+    "Credits left": "Осталось кредитов",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "Недостаточно кредитов. Пополните баланс или обновите тариф, чтобы продолжить.",
+    "This action is not included in your current plan.": "Это действие не входит в ваш текущий тариф.",
+    "Your plan supports a lower resolution for this model.": "Ваш тариф поддерживает только более низкое разрешение для этой модели.",
+    "Billing limit reached. Try again later or contact your administrator.": "Достигнут лимит оплаты. Попробуйте позже или обратитесь к администратору.",
+    "Self-hosted plan": "Тариф для самостоятельно размещённого развёртывания"
   },
   "es": {
     "Self-hosted workspace": "Espacio de trabajo autoalojado",
@@ -172,7 +214,14 @@
     "Workspace BYOK credential configured": "Credenciales BYOK del espacio de trabajo configuradas",
     "Platform stored credential configured": "Credenciales almacenadas de la plataforma configuradas",
     "Environment credential configured": "Credenciales de entorno configuradas",
-    "Provider not configured": "Proveedor no configurado"
+    "Provider not configured": "Proveedor no configurado",
+    "Available credits balance": "Saldo de créditos disponible",
+    "Credits left": "Créditos restantes",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "Créditos insuficientes. Añade créditos o mejora tu plan para continuar.",
+    "This action is not included in your current plan.": "Esta acción no está incluida en tu plan actual.",
+    "Your plan supports a lower resolution for this model.": "Tu plan admite una resolución inferior para este modelo.",
+    "Billing limit reached. Try again later or contact your administrator.": "Se alcanzó el límite de facturación. Inténtalo más tarde o contacta con tu administrador.",
+    "Self-hosted plan": "Plan autoalojado"
   },
   "pt-BR": {
     "Self-hosted workspace": "Workspace auto-hospedado",
@@ -197,7 +246,14 @@
     "Workspace BYOK credential configured": "Credenciais BYOK do espaço de trabalho configuradas",
     "Platform stored credential configured": "Credenciais armazenadas da plataforma configuradas",
     "Environment credential configured": "Credenciais de ambiente configuradas",
-    "Provider not configured": "Provedor não configurado"
+    "Provider not configured": "Provedor não configurado",
+    "Available credits balance": "Saldo de créditos disponível",
+    "Credits left": "Créditos restantes",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "Créditos insuficientes. Adicione créditos ou faça upgrade do plano para continuar.",
+    "This action is not included in your current plan.": "Esta ação não está incluída no seu plano atual.",
+    "Your plan supports a lower resolution for this model.": "Seu plano oferece suporte apenas a uma resolução menor para este modelo.",
+    "Billing limit reached. Try again later or contact your administrator.": "Limite de faturamento atingido. Tente novamente mais tarde ou entre em contato com o administrador.",
+    "Self-hosted plan": "Plano auto-hospedado"
   },
   "it": {
     "Self-hosted workspace": "Workspace self-hosted",
@@ -222,7 +278,14 @@
     "Workspace BYOK credential configured": "Credenziali BYOK dello spazio di lavoro configurate",
     "Platform stored credential configured": "Credenziali archiviate della piattaforma configurate",
     "Environment credential configured": "Credenziali d’ambiente configurate",
-    "Provider not configured": "Fornitore non configurato"
+    "Provider not configured": "Fornitore non configurato",
+    "Available credits balance": "Saldo crediti disponibile",
+    "Credits left": "Crediti rimanenti",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "Crediti insufficienti. Aggiungi crediti o esegui l’upgrade del piano per continuare.",
+    "This action is not included in your current plan.": "Questa azione non è inclusa nel tuo piano attuale.",
+    "Your plan supports a lower resolution for this model.": "Il tuo piano supporta una risoluzione inferiore per questo modello.",
+    "Billing limit reached. Try again later or contact your administrator.": "Limite di fatturazione raggiunto. Riprova più tardi o contatta l’amministratore.",
+    "Self-hosted plan": "Piano self-hosted"
   },
   "tr": {
     "Self-hosted workspace": "Kendi barındırılan çalışma alanı",
@@ -247,6 +310,13 @@
     "Workspace BYOK credential configured": "Çalışma alanı BYOK kimlik bilgileri yapılandırıldı",
     "Platform stored credential configured": "Platformda saklı kimlik bilgileri yapılandırıldı",
     "Environment credential configured": "Ortam değişkeni kimlik bilgileri yapılandırıldı",
-    "Provider not configured": "Sağlayıcı yapılandırılmadı"
+    "Provider not configured": "Sağlayıcı yapılandırılmadı",
+    "Available credits balance": "Kullanılabilir kredi bakiyesi",
+    "Credits left": "Kalan krediler",
+    "Insufficient credits. Add credits or upgrade your plan to continue.": "Yetersiz kredi. Devam etmek için kredi ekleyin veya planınızı yükseltin.",
+    "This action is not included in your current plan.": "Bu işlem mevcut planınıza dahil değil.",
+    "Your plan supports a lower resolution for this model.": "Planınız bu model için daha düşük bir çözünürlüğü destekliyor.",
+    "Billing limit reached. Try again later or contact your administrator.": "Faturalandırma limitine ulaşıldı. Daha sonra tekrar deneyin veya yöneticinizle iletişime geçin.",
+    "Self-hosted plan": "Kendi barındırılan plan"
   }
 }

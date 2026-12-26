@@ -32,6 +32,7 @@ import {
   GatewayError,
   buildGatewayStatus,
   gatewayCallContextFromAuth,
+  type GatewayBillingSummary,
   type PlatformModelGateway,
 } from '../services/model-gateway.ts';
 import type { CloudImportAssetsService } from './import-assets.ts';
@@ -843,17 +844,22 @@ export class McpToolDispatcher {
           ? this.ports.gateway.listProviders(callCtx)
           : Promise.resolve(undefined),
       ]);
-      // Never leak raw balanceUsd to MCP inspect (advisory entitlement/plan/hasBalance only).
+      // Never leak raw balanceUsd or credentials to MCP inspect (advisory entitlement/plan/quota only).
       const safeBilling = billing
         ? {
             plan: billing.plan,
             mediaEntitlement: billing.mediaEntitlement,
             ...(billing.hasBalance !== undefined ? { hasBalance: billing.hasBalance } : {}),
+            ...(billing.planCode ? { planCode: billing.planCode } : {}),
+            ...(billing.credits
+              ? { credits: { availableCredits: billing.credits.availableCredits, unit: 'credit' } }
+              : {}),
             ...(billing.unavailable ? { unavailable: true } : {}),
           }
         : null;
       return {
-        ...buildGatewayStatus(models, defaults, safeBilling, providerStates),
+        ...buildGatewayStatus(models, defaults, safeBilling as GatewayBillingSummary | null, providerStates),
+        ...(safeBilling ? { billing: safeBilling } : {}),
         references: { opendesign: 'openmotion://workflow/media/opendesign' },
       };
     }

@@ -43,6 +43,7 @@ test('SaaS flags default off and merge into the application config', () => {
     PROVIDER_MOCK_ENABLED: false,
     PROVIDER_ENCRYPTION_KEY_VERSION: 1,
     PROVIDER_KILL_SWITCH: false,
+    CREDIT_PLAN_GRANT_ROLLOVER: false,
   });
   assert.equal(defaults.SITE_NAME, undefined);
   assert.equal(defaults.SITE_ORIGIN, undefined);

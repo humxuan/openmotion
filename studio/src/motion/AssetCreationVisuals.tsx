@@ -8,7 +8,7 @@ import { useI18n } from '../i18n/I18n';
 import { isInsufficientBalanceError } from './AccountSettings';
 import { isCloudWebMode } from './entitlementModalBus';
 import { InsufficientBalanceFailureGate } from './EntitlementTouchpointCards';
-import { formatGenerationJobError, jobBillingAction } from './jobErrors';
+import { formatGenerationJobError, jobBillingAction, jobErrorCode } from './jobErrors';
 import { useOptionalWorkspaceChrome } from './WorkspaceChromeContext';
 
 export const creationKinds = [
@@ -39,7 +39,7 @@ export function AssetGenerationCard({ job, onCancel, onView, onRetrySave, onResu
   const result = job.libraryAssets?.[0];
   const [failedPreview, setFailedPreview] = useState<string>();
   const preview = result && assetMediaUrl(result.assetId, result.versionId);
-  const error = formatGenerationJobError(job.error, t);
+  const error = formatGenerationJobError(job.error, t, jobErrorCode(job));
   return <section className="om-creation-job" data-tone={job.modality} data-state={job.state} aria-label={t('Generation activity')} aria-busy={working}>
     <div className="om-creation-job-row">
       <div className="om-creation-job-thumbnail" aria-hidden="true">

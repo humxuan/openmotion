@@ -150,6 +150,12 @@ import { createGameCatalogRoutes, createIsolatedLegacyGamePlayRoutes } from '../
 import { createModelRoutes, type MediaJobPort } from '../routes/models.ts';
 import { ProviderCredentialService } from '../providers/credentials.ts';
 import { createProviderRoutes } from '../providers/routes.ts';
+import { createBillingRoutes } from '../billing/routes.ts';
+import { isBillingError } from '../billing/errors.ts';
+import { createBillingServiceForDb } from '../billing/runtime.ts';
+import { LedgerBillingHooks } from '../billing/hooks.ts';
+import { ensureBillingSeed } from '../billing/seed.ts';
+import type { BillingService } from '../billing/service.ts';
 import { createOnboardingRoutes } from '../routes/onboarding.ts';
 import { renderCloudInstallGuide } from '../services/cloud-onboarding.ts';
 import { createProjectsRouter } from '../routes/projects.ts';
@@ -382,6 +388,7 @@ export interface CreateApiAppDeps {
   readonly requireBearerOnDevMcp?: boolean;
   readonly logger?: Logger;
   readonly providerCredentials?: ProviderCredentialService;
+  readonly billing?: BillingService;
   readonly trackingEnv?: NodeJS.ProcessEnv;
   readonly trackingOptions?: CloudTrackingOptions;
   readonly runtimeRoot?: string;
@@ -414,6 +421,7 @@ export interface ApiAppServices {
   readonly importAssets: CloudImportAssetsService;
   readonly mediaJobs: MediaJobPort;
   readonly mcpDispatcher: McpToolDispatcher;
+  readonly billing?: BillingService;
 }
 
 export interface ApiServerHandle {
@@ -2320,11 +2328,20 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const credentialService =
     deps.providerCredentials ??
     new ProviderCredentialService({ db, config });
+  const billing =
+    deps.billing ??
+    (config.SAAS_BILLING_ENABLED ? createBillingServiceForDb(db, config) : undefined);
+  const billingHooks = billing ? new LedgerBillingHooks(billing) : undefined;
   const gateway =
     deps.gateway ??
     createPlatformModelGateway(config, {
       opendesign: { cache: authCache },
-      own: { db, credentials: credentialService, logger },
+      own: {
+        db,
+        credentials: credentialService,
+        logger,
+        ...(billing ? { billing, billingHooks } : {}),
+      },
     });
 
   const catalogFilmstripAutoBake =
@@ -2482,6 +2499,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     importAssets,
     mediaJobs,
     mcpDispatcher,
+    ...(billing ? { billing } : {}),
   };
 
   // AMR identity is legacy cloud wiring: only auto-construct it when explicitly enabled.
@@ -3401,8 +3419,40 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return authWithWelcome(c, next);
   });
   app.use('/motion-api/account/*', authWithWelcome);
+  app.use('/motion-api/billing/*', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers/*', authWithWelcome);
+
+  if (billing) {
+    const billingExportGate = async (c: Context, next: () => Promise<void>) => {
+      if (c.req.method !== 'POST') return next();
+      try {
+        const auth = getAuthContext(c);
+        const raw = await c.req.raw.clone().json().catch(() => null) as Record<string, unknown> | null;
+        const format = typeof raw?.format === 'string' ? raw.format : undefined;
+        const settings = raw?.settings && typeof raw.settings === 'object' && !Array.isArray(raw.settings)
+          ? raw.settings as Record<string, unknown>
+          : undefined;
+        const resolution = typeof raw?.resolution === 'string'
+          ? raw.resolution
+          : typeof settings?.resolution === 'string'
+            ? settings.resolution
+            : undefined;
+        await billing.assertExportAllowed(auth.workspaceId, {
+          ...(format ? { format } : {}),
+          ...(resolution ? { resolution } : {}),
+        });
+      } catch (error) {
+        if (isBillingError(error) || isCloudError(error)) {
+          return c.json(error.toJSON(), error.status as 400 | 401 | 402 | 403 | 404 | 409 | 429);
+        }
+        throw error;
+      }
+      return next();
+    };
+    app.use('/motion-api/projects/:projectId/exports', billingExportGate);
+    app.use('/motion-api/projects/:projectId/render', billingExportGate);
+  }
 
   app.route(
     '/',
@@ -3424,6 +3474,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route(httpPaths.assetsMount, createAssetRoutes({ assetService: assets }));
   app.route('/motion-api', createExportRoutes({ exportService: exportsService }));
   app.route('/motion-api', createProviderRoutes({ credentials: credentialService }));
+  if (billing) app.route('/motion-api', createBillingRoutes({ billing }));
   app.route(
     '/motion-api/models',
     createModelRoutes({
@@ -3443,6 +3494,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       authStore,
       gateway,
       cache: authCache,
+      ...(billing ? { billing } : {}),
       upgradeHandoffEnabled: Boolean(
         config.AUTH_MODE === 'oidc' && authDeps.amrIdentity?.isOneTapConfigured(),
       ),
@@ -3909,12 +3961,21 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
   const authCache = createRedisAuthCache(redisCmd);
   const mcpSessionStore = new RedisMcpSessionStore(redisCmd);
 
+  const billingService = config.SAAS_BILLING_ENABLED ? createBillingServiceForDb(dbHandle.db, config) : undefined;
+  if (billingService) {
+    try {
+      await ensureBillingSeed(billingService.store);
+    } catch (error) {
+      logger.warn('Billing seed skipped', { error: error instanceof Error ? error.message : String(error) });
+    }
+  }
   const { app, services, cloudTracking } = createApiApp({
     config,
     db: dbHandle.db,
     storage,
     queues,
     eventBus,
+    ...(billingService ? { billing: billingService } : {}),
     hotTextCache,
     catalogFilmstripBakeState,
     rateLimiter,

@@ -12,6 +12,7 @@ import { isCloudError } from '../contracts/errors.ts';
 import type { AppConfig } from '../infra/config.ts';
 import type { PlatformModelGateway } from '../services/model-gateway.ts';
 import { modelCatalogCacheKey } from '../services/opendesign-adapter.ts';
+import type { BillingService } from '../billing/service.ts';
 
 export interface AccountRoutesDeps {
   config: AppConfig;
@@ -19,6 +20,12 @@ export interface AccountRoutesDeps {
   gateway: PlatformModelGateway;
   cache?: AuthKeyValueCache;
   upgradeHandoffEnabled?: boolean;
+  /** Local S4 billing ledger; when present `/summary` returns local plan and credits. */
+  billing?: BillingService;
+}
+
+function statusHasBalance(status: string, availableMicro: number): boolean {
+  return status === 'active' && availableMicro > 0;
 }
 
 /**
@@ -39,12 +46,40 @@ export function createAccountRoutes(deps: AccountRoutesDeps): Hono<AuthEnv> {
         deps.authStore.findWorkspaceById(auth.workspaceId),
         deps.authStore.listUserWorkspaces(auth.userId),
       ]);
-      // Local placeholder until the self-hosted billing ledger (S4) replaces it.
-      const billing = {
-        plan: 'self-hosted',
-        mediaEntitlement: 'included' as const,
-        hasBalance: true,
+      // Local billing summary; falls back to the S1 placeholder when billing is disabled.
+      let billing: {
+        plan: string;
+        planName?: string;
+        planCode?: string;
+        mediaEntitlement: 'included' | 'not-included' | 'unknown';
+        hasBalance: boolean;
+        credits?: Awaited<ReturnType<BillingService['getCredits']>>;
+        subscription?: Record<string, unknown> | null;
+        spend?: Record<string, unknown>;
       };
+      if (deps.billing) {
+        const [summary, credits] = await Promise.all([
+          deps.billing.getSubscriptionSummary(auth.workspaceId),
+          deps.billing.getCredits(auth.workspaceId),
+        ]);
+        const hasBalance = statusHasBalance(summary.status, summary.credits.availableMicro);
+        billing = {
+          plan: summary.planCode,
+          planCode: summary.planCode,
+          planName: summary.planName,
+          mediaEntitlement: hasBalance ? 'included' : 'not-included',
+          hasBalance,
+          credits,
+          subscription: summary.subscription,
+          spend: summary.spend,
+        };
+      } else {
+        billing = {
+          plan: 'self-hosted',
+          mediaEntitlement: 'included',
+          hasBalance: true,
+        };
+      }
 
       return c.json({
         authenticated: true,

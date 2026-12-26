@@ -6,12 +6,23 @@ const PLAN_ENTITLEMENT_ERROR_CODES = new Set([
   'tier_model_not_entitled',
   'tier_request_kind_not_entitled',
   'model_access_denied',
+  'plan_limit_exceeded',
 ]);
 
 export function formatGenerationJobError(
   error: string | undefined,
   t: (key: string) => string,
+  code?: string,
 ): string | undefined {
+  if (code === 'insufficient_credits') {
+    return t('Insufficient credits. Add credits or upgrade your plan to continue.');
+  }
+  if (code === 'plan_limit_exceeded') {
+    return t('This action is not included in your current plan.');
+  }
+  if (code === 'spend_cap_exceeded') {
+    return t('Billing limit reached. Try again later or contact your administrator.');
+  }
   if (!error) return undefined;
   if (error.startsWith('SAVE_NOT_AVAILABLE:')) {
     return t('The retained files are missing, changed or unreadable. Saving cannot be retried. No new generation was requested.');
@@ -43,7 +54,7 @@ export function jobErrorCode(job: GenerationJob): string | undefined {
 export function jobBillingAction(job: GenerationJob): JobBillingAction | null {
   if (job.state !== 'failed') return null;
   const code = jobErrorCode(job);
-  if (code === 'insufficient_balance') return 'topup';
+  if (code === 'insufficient_balance' || code === 'insufficient_credits' || code === 'spend_cap_exceeded') return 'topup';
   if (code && PLAN_ENTITLEMENT_ERROR_CODES.has(code)) return 'upgrade';
   const error = job.error ?? '';
   if (error.startsWith('Your OpenDesign balance is too low')) return 'topup';

@@ -105,6 +105,15 @@ export interface PlatformModelGateway {
     ctx: GatewayCallContext,
     input: { modality: AssetModality; remoteTaskId: string },
   ): Promise<void>;
+  settleBillingJob?(input: {
+    workspaceId: string;
+    jobId: string;
+    modality?: AssetModality;
+    provider?: string;
+    modelId?: string;
+    usage?: Record<string, unknown>;
+  }): Promise<void>;
+  releaseBillingJob?(input: { workspaceId: string; jobId: string; reason?: string }): Promise<void>;
 }
 
 export interface MediaGenerateDeps {
@@ -360,6 +369,35 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
     });
   };
 
+  const releaseBilling = async (reason: string) => {
+    try {
+      await deps.gateway.releaseBillingJob?.({ workspaceId, jobId, reason });
+    } catch (error) {
+      deps.logger.warn('Failed to release job billing hold', {
+        jobId,
+        reason,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
+  const settleBilling = async (usage?: Record<string, unknown>) => {
+    try {
+      await deps.gateway.settleBillingJob?.({
+        workspaceId,
+        jobId,
+        ...(parsedModality ? { modality: parsedModality } : {}),
+        ...(parsedModelId ? { modelId: parsedModelId } : {}),
+        ...(usage ? { usage } : {}),
+      });
+    } catch (error) {
+      deps.logger.warn('Failed to settle job billing hold', {
+        jobId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
   const publishProgress = async (
     state: JobProgressEvent['state'],
     stage: string,
@@ -567,6 +605,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
         });
         emitMediaResult('cancelled', 0);
         terminalHandled = true;
+        await releaseBilling('cancelled');
         return { jobId, state: 'cancelled', remoteId };
       }
 
@@ -629,6 +668,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
             await publishProgress('cancelled', 'cancelled', 0);
             emitMediaResult('cancelled', 0);
             terminalHandled = true;
+            await releaseBilling('cancelled');
             return { jobId, state: 'cancelled', remoteId };
           }
         } else {
@@ -892,6 +932,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
     if (committedResult.cancelled) {
       await publishProgress('cancelled', 'cancelled', 0);
       emitMediaResult('cancelled', 0);
+      await releaseBilling('cancelled');
       return { jobId, state: 'cancelled' };
     }
 
@@ -901,6 +942,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
     };
     await publishProgress('completed', 'completed', 100, { resultJson: finalPayload });
     emitMediaResult('completed', committedResult.libraryAssets.length);
+    await settleBilling();
     return { jobId, state: 'completed', ...finalPayload };
   } catch (error) {
     if (claimedJob && !terminalHandled) {
@@ -934,6 +976,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
         }
         await publishProgress('cancelled', 'cancelled', 0);
         emitMediaResult('cancelled', 0);
+        await releaseBilling('cancelled');
       } else {
         const rawCode =
           !isCloudError(error) && error instanceof Error
@@ -1001,6 +1044,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
         if (finalizedState === 'cancelled') {
           await publishProgress('cancelled', 'cancelled', 0);
           emitMediaResult('cancelled', 0);
+          await releaseBilling('cancelled');
           return { jobId, state: 'cancelled' };
         }
         if (finalizedState === 'failed') {
@@ -1013,6 +1057,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
         }
       }
     }
+    await releaseBilling('job_failed');
     throw error;
   } finally {
     if (unsubscribeCancel) {

@@ -90,6 +90,14 @@ export interface GatewayBillingSummary {
   readonly mediaEntitlement: 'included' | 'not-included' | 'unknown';
   readonly hasBalance?: boolean;
   readonly balanceUsd?: string | null;
+  readonly planCode?: string;
+  readonly credits?: {
+    readonly balanceMicro: number;
+    readonly heldMicro: number;
+    readonly availableMicro: number;
+    readonly availableCredits: number;
+    readonly unit: 'micro_credit';
+  };
   readonly quota?: {
     readonly kind: '5h' | '7d';
     readonly remainingPercent: number;
@@ -149,6 +157,21 @@ export interface PlatformModelGateway {
     ctx: GatewayCallContext,
     input: { modality: Modality; remoteTaskId: string },
   ): Promise<void>;
+  /** Worker-side billing settlement when a media job reaches a successful terminal state. */
+  settleBillingJob?(input: {
+    workspaceId: string;
+    jobId: string;
+    modality?: Modality;
+    provider?: string;
+    modelId?: string;
+    usage?: Record<string, unknown>;
+  }): Promise<void>;
+  /** Worker-side billing release when a media job fails, times out or is cancelled. */
+  releaseBillingJob?(input: {
+    workspaceId: string;
+    jobId: string;
+    reason?: string;
+  }): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
