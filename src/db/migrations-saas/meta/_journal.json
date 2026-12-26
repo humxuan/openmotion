@@ -15,6 +15,13 @@
       "when": 1798271920409,
       "tag": "0001_saas_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798274582099,
+      "tag": "0002_saas_payments",
+      "breakpoints": true
     }
   ]
 }

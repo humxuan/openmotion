@@ -84,6 +84,7 @@ export const paymentOrders = pgTable('payment_orders', {
   purpose: text('purpose').notNull(),
   provider: text('provider').notNull(),
   outTradeNo: text('out_trade_no').notNull().unique(),
+  idempotencyKey: text('idempotency_key'),
   amountMinor: integer('amount_minor').notNull(),
   currency: text('currency').notNull().default('CNY'),
   subject: text('subject').notNull(),
@@ -91,6 +92,9 @@ export const paymentOrders = pgTable('payment_orders', {
   providerTradeNo: text('provider_trade_no'),
   payScene: text('pay_scene'),
   payPayload: jsonb('pay_payload').$type<Record<string, unknown>>(),
+  refundedMinor: integer('refunded_minor').notNull().default(0),
+  riskFlag: boolean('risk_flag').notNull().default(false),
+  riskReason: text('risk_reason'),
   expiresAt: at('expires_at').notNull(),
   paidAt: at('paid_at'),
   fulfillRef: text('fulfill_ref'),
@@ -99,9 +103,11 @@ export const paymentOrders = pgTable('payment_orders', {
   updatedAt: at('updated_at').notNull().defaultNow(),
 }, (table) => [
   index('idx_payment_orders_ws').on(table.workspaceId, table.createdAt),
+  uniqueIndex('uq_payment_orders_ws_idempotency').on(table.workspaceId, table.idempotencyKey),
   check('chk_payment_orders_purpose', sql`${table.purpose} IN ('subscription','credits','seats','other')`),
   check('chk_payment_orders_provider', sql`${table.provider} IN ('wechat','alipay')`),
   check('chk_payment_orders_amount', sql`${table.amountMinor} > 0`),
+  check('chk_payment_orders_refunded', sql`${table.refundedMinor} >= 0 AND ${table.refundedMinor} <= ${table.amountMinor}`),
   check('chk_payment_orders_status', sql`${table.status} IN ('created','pending_pay','paid','fulfilled','fulfill_failed','closed','refunding','refunded','partial_refunded')`),
 ]);
 
@@ -115,6 +121,8 @@ export const paymentOrderItems = pgTable('payment_order_items', {
   quantity: integer('quantity').notNull().default(1),
   amountMinor: integer('amount_minor').notNull(),
   metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+  fulfilledAt: at('fulfilled_at'),
+  fulfillResult: jsonb('fulfill_result').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: at('created_at').notNull().defaultNow(),
 }, (table) => [
   index('idx_payment_order_items_order').on(table.orderId),
@@ -145,6 +153,9 @@ export const paymentRefunds = pgTable('payment_refunds', {
   reason: text('reason'),
   status: text('status').notNull().default('pending'),
   providerRefundId: text('provider_refund_id'),
+  failureReason: text('failure_reason'),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+  completedAt: at('completed_at'),
   initiatedBy: uuid('initiated_by').references(() => users.id),
   createdAt: at('created_at').notNull().defaultNow(),
   updatedAt: at('updated_at').notNull().defaultNow(),
@@ -152,6 +163,7 @@ export const paymentRefunds = pgTable('payment_refunds', {
   check('chk_payment_refunds_amount', sql`${table.amountMinor} > 0`),
   check('chk_payment_refunds_status', sql`${table.status} IN ('pending','processing','succeeded','failed')`),
   index('idx_payment_refunds_order').on(table.orderId),
+  index('idx_payment_refunds_ws').on(table.workspaceId, table.createdAt),
 ]);
 
 export const creditLots = pgTable('credit_lots', {

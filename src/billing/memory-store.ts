@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type {
   BillingAccountRow, BillingStore, BillingTx, CreditLedgerRow, CreditLotRow, CreditPackRow,
-  ModelCatalogRow, NewCreditLedger, NewCreditLot, NewCreditPack, NewPlan, NewPricingRow,
-  NewSubscription, NewUsageEvent, NewUsageHold, PlanRow, PricingRow, SubscriptionRow,
-  UsageEventRow, UsageHoldRow,
+  InvoiceRequestRow, ModelCatalogRow, NewCreditLedger, NewCreditLot, NewCreditPack, NewInvoiceRequest,
+  NewPaymentOrder, NewPaymentOrderEvent, NewPaymentOrderItem, NewPaymentRefund, NewPlan, NewPricingRow,
+  NewReconcileDiff, NewSubscription, NewUsageEvent, NewUsageHold, PaymentOrderEventRow,
+  PaymentOrderItemRow, PaymentOrderRow, PaymentRefundRow, PlanRow, PricingRow, ReconcileDiffRow,
+  SubscriptionRow, UsageEventRow, UsageHoldRow,
 } from './store.ts';
 
 interface MemoryState {
@@ -17,6 +19,12 @@ interface MemoryState {
   subscriptions: SubscriptionRow[];
   pricing: PricingRow[];
   models: ModelCatalogRow[];
+  orders: PaymentOrderRow[];
+  orderItems: PaymentOrderItemRow[];
+  orderEvents: PaymentOrderEventRow[];
+  refunds: PaymentRefundRow[];
+  reconcileDiffs: ReconcileDiffRow[];
+  invoices: InvoiceRequestRow[];
 }
 
 function emptyState(): MemoryState {
@@ -31,6 +39,12 @@ function emptyState(): MemoryState {
     subscriptions: [],
     pricing: [],
     models: [],
+    orders: [],
+    orderItems: [],
+    orderEvents: [],
+    refunds: [],
+    reconcileDiffs: [],
+    invoices: [],
   };
 }
 
@@ -48,6 +62,12 @@ function cloneState(state: MemoryState): MemoryState {
     subscriptions: structuredClone(state.subscriptions),
     pricing: structuredClone(state.pricing),
     models: structuredClone(state.models),
+    orders: structuredClone(state.orders),
+    orderItems: structuredClone(state.orderItems),
+    orderEvents: structuredClone(state.orderEvents),
+    refunds: structuredClone(state.refunds),
+    reconcileDiffs: structuredClone(state.reconcileDiffs),
+    invoices: structuredClone(state.invoices),
   };
 }
 
@@ -475,6 +495,266 @@ export class MemoryBillingStore implements BillingStore {
       async updateModelMinPlan(provider, modelId, minPlan) {
         const index = state.models.findIndex(model => model.provider === provider && model.modelId === modelId);
         if (index >= 0) state.models[index] = { ...state.models[index], minPlan };
+      },
+      async listLotsByOrder(orderId) {
+        return structuredClone(state.lots.filter(lot => lot.orderId === orderId));
+      },
+      async insertOrder(values: NewPaymentOrder) {
+        if (state.orders.some(order => order.outTradeNo === values.outTradeNo)) {
+          throw new Error(`Duplicate out_trade_no: ${values.outTradeNo}`);
+        }
+        if (values.idempotencyKey && state.orders.some(order =>
+          order.workspaceId === values.workspaceId && order.idempotencyKey === values.idempotencyKey)) {
+          throw new Error(`Duplicate idempotency key for workspace ${values.workspaceId}`);
+        }
+        const stamp = now();
+        const row: PaymentOrderRow = {
+          id: values.id ?? randomUUID(),
+          workspaceId: values.workspaceId,
+          userId: values.userId,
+          purpose: values.purpose,
+          provider: values.provider,
+          outTradeNo: values.outTradeNo,
+          idempotencyKey: values.idempotencyKey ?? null,
+          amountMinor: values.amountMinor,
+          currency: values.currency ?? 'CNY',
+          subject: values.subject,
+          status: values.status ?? 'created',
+          providerTradeNo: values.providerTradeNo ?? null,
+          payScene: values.payScene ?? null,
+          payPayload: (values.payPayload ?? null) as Record<string, unknown> | null,
+          refundedMinor: values.refundedMinor ?? 0,
+          riskFlag: values.riskFlag ?? false,
+          riskReason: values.riskReason ?? null,
+          expiresAt: values.expiresAt,
+          paidAt: values.paidAt ?? null,
+          fulfillRef: values.fulfillRef ?? null,
+          metadata: (values.metadata ?? {}) as Record<string, unknown>,
+          createdAt: values.createdAt ?? stamp,
+          updatedAt: values.updatedAt ?? stamp,
+        };
+        state.orders.push(row);
+        return structuredClone(row);
+      },
+      async getOrder(id) {
+        const row = state.orders.find(order => order.id === id);
+        return row ? structuredClone(row) : null;
+      },
+      async getOrderByOutTradeNo(outTradeNo) {
+        const row = state.orders.find(order => order.outTradeNo === outTradeNo);
+        return row ? structuredClone(row) : null;
+      },
+      async findOrderByIdempotencyKey(workspaceId, key) {
+        const row = state.orders.find(order => order.workspaceId === workspaceId && order.idempotencyKey === key);
+        return row ? structuredClone(row) : null;
+      },
+      async updateOrder(id, patch) {
+        const index = state.orders.findIndex(order => order.id === id);
+        if (index < 0) throw new Error(`Payment order not found: ${id}`);
+        const updated = { ...state.orders[index], ...patch, updatedAt: now() };
+        state.orders[index] = updated;
+        return structuredClone(updated);
+      },
+      async listOrders(workspaceId, options) {
+        let rows = state.orders.filter(order =>
+          order.workspaceId === workspaceId && (!options.status || order.status === options.status));
+        rows = rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        return structuredClone(rows.slice(options.offset, options.offset + options.limit));
+      },
+      async listOrdersByStatus(status) {
+        return structuredClone(state.orders.filter(order => order.status === status));
+      },
+      async listOrdersForReconcile(provider, from, to) {
+        const paidStates = new Set(['paid', 'fulfilled', 'refunded', 'partial_refunded']);
+        return structuredClone(state.orders.filter((order) => {
+          if (order.provider !== provider || !paidStates.has(order.status)) return false;
+          const at = order.paidAt ?? order.createdAt;
+          return at.getTime() >= from.getTime() && at.getTime() < to.getTime();
+        }));
+      },
+      async insertOrderItem(values: NewPaymentOrderItem) {
+        const row: PaymentOrderItemRow = {
+          id: values.id ?? randomUUID(),
+          orderId: values.orderId,
+          itemType: values.itemType,
+          planId: values.planId ?? null,
+          packId: values.packId ?? null,
+          seats: values.seats ?? null,
+          quantity: values.quantity ?? 1,
+          amountMinor: values.amountMinor,
+          metadata: (values.metadata ?? {}) as Record<string, unknown>,
+          fulfilledAt: values.fulfilledAt ?? null,
+          fulfillResult: (values.fulfillResult ?? {}) as Record<string, unknown>,
+          createdAt: values.createdAt ?? now(),
+        };
+        state.orderItems.push(row);
+        return structuredClone(row);
+      },
+      async getOrderItem(id) {
+        const row = state.orderItems.find(item => item.id === id);
+        return row ? structuredClone(row) : null;
+      },
+      async listOrderItems(orderId) {
+        return structuredClone(state.orderItems.filter(item => item.orderId === orderId));
+      },
+      async updateOrderItem(id, patch) {
+        const index = state.orderItems.findIndex(item => item.id === id);
+        if (index < 0) throw new Error(`Payment order item not found: ${id}`);
+        const updated = { ...state.orderItems[index], ...patch };
+        state.orderItems[index] = updated;
+        return structuredClone(updated);
+      },
+      async insertOrderEvent(values: NewPaymentOrderEvent) {
+        const existing = state.orderEvents.find(event =>
+          event.provider === values.provider && event.providerEventId === values.providerEventId);
+        if (existing) return { inserted: false, row: structuredClone(existing) };
+        const row: PaymentOrderEventRow = {
+          id: values.id ?? randomUUID(),
+          provider: values.provider,
+          providerEventId: values.providerEventId,
+          orderId: values.orderId ?? null,
+          eventType: values.eventType,
+          payload: (values.payload ?? {}) as Record<string, unknown>,
+          processedAt: values.processedAt ?? null,
+          createdAt: values.createdAt ?? now(),
+        };
+        state.orderEvents.push(row);
+        return { inserted: true, row: structuredClone(row) };
+      },
+      async getOrderEvent(provider, providerEventId) {
+        const row = state.orderEvents.find(event =>
+          event.provider === provider && event.providerEventId === providerEventId);
+        return row ? structuredClone(row) : null;
+      },
+      async markOrderEventProcessed(id, at) {
+        const index = state.orderEvents.findIndex(event => event.id === id);
+        if (index >= 0) state.orderEvents[index] = { ...state.orderEvents[index], processedAt: at };
+      },
+      async insertRefund(values: NewPaymentRefund) {
+        if (state.refunds.some(refund => refund.outRefundNo === values.outRefundNo)) {
+          throw new Error(`Duplicate out_refund_no: ${values.outRefundNo}`);
+        }
+        const stamp = now();
+        const row: PaymentRefundRow = {
+          id: values.id ?? randomUUID(),
+          orderId: values.orderId,
+          workspaceId: values.workspaceId,
+          outRefundNo: values.outRefundNo,
+          amountMinor: values.amountMinor,
+          reason: values.reason ?? null,
+          status: values.status ?? 'pending',
+          providerRefundId: values.providerRefundId ?? null,
+          failureReason: values.failureReason ?? null,
+          metadata: (values.metadata ?? {}) as Record<string, unknown>,
+          completedAt: values.completedAt ?? null,
+          initiatedBy: values.initiatedBy ?? null,
+          createdAt: values.createdAt ?? stamp,
+          updatedAt: values.updatedAt ?? stamp,
+        };
+        state.refunds.push(row);
+        return structuredClone(row);
+      },
+      async getRefund(id) {
+        const row = state.refunds.find(refund => refund.id === id);
+        return row ? structuredClone(row) : null;
+      },
+      async getRefundByOutRefundNo(outRefundNo) {
+        const row = state.refunds.find(refund => refund.outRefundNo === outRefundNo);
+        return row ? structuredClone(row) : null;
+      },
+      async updateRefund(id, patch) {
+        const index = state.refunds.findIndex(refund => refund.id === id);
+        if (index < 0) throw new Error(`Payment refund not found: ${id}`);
+        const updated = { ...state.refunds[index], ...patch, updatedAt: now() };
+        state.refunds[index] = updated;
+        return structuredClone(updated);
+      },
+      async listRefundsByOrder(orderId) {
+        return structuredClone(state.refunds
+          .filter(refund => refund.orderId === orderId)
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime()));
+      },
+      async listRefundsByStatus(status) {
+        return structuredClone(state.refunds.filter(refund => refund.status === status));
+      },
+      async listRefundsForReconcile(provider, from, to) {
+        return structuredClone(state.refunds.filter((refund) => {
+          const order = state.orders.find(item => item.id === refund.orderId);
+          if (!order || order.provider !== provider) return false;
+          const at = refund.completedAt ?? refund.updatedAt ?? refund.createdAt;
+          return at.getTime() >= from.getTime() && at.getTime() < to.getTime();
+        }));
+      },
+      async listRefunds(workspaceId, options) {
+        const rows = state.refunds
+          .filter(refund => refund.workspaceId === workspaceId)
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        return structuredClone(rows.slice(options.offset, options.offset + options.limit));
+      },
+      async insertReconcileDiff(values: NewReconcileDiff) {
+        const row: ReconcileDiffRow = {
+          id: values.id ?? randomUUID(),
+          billDate: values.billDate,
+          provider: values.provider,
+          diffType: values.diffType,
+          outTradeNo: values.outTradeNo ?? null,
+          outRefundNo: values.outRefundNo ?? null,
+          providerTradeNo: values.providerTradeNo ?? null,
+          localAmountMinor: values.localAmountMinor ?? null,
+          providerAmountMinor: values.providerAmountMinor ?? null,
+          resolved: values.resolved ?? false,
+          note: values.note ?? null,
+          createdAt: values.createdAt ?? now(),
+        };
+        state.reconcileDiffs.push(row);
+        return structuredClone(row);
+      },
+      async listReconcileDiffs(filter = {}) {
+        let rows = state.reconcileDiffs.filter(diff =>
+          (!filter.billDate || diff.billDate === filter.billDate)
+          && (!filter.provider || diff.provider === filter.provider));
+        rows = rows.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        const offset = filter.offset ?? 0;
+        const limit = filter.limit ?? (rows.length || 1);
+        return structuredClone(rows.slice(offset, offset + limit));
+      },
+      async insertInvoiceRequest(values: NewInvoiceRequest) {
+        const stamp = now();
+        const row: InvoiceRequestRow = {
+          id: values.id ?? randomUUID(),
+          workspaceId: values.workspaceId,
+          userId: values.userId,
+          orderId: values.orderId ?? null,
+          title: values.title,
+          taxNo: values.taxNo,
+          email: values.email,
+          amountMinor: values.amountMinor,
+          status: values.status ?? 'requested',
+          invoiceNo: values.invoiceNo ?? null,
+          downloadUrl: values.downloadUrl ?? null,
+          note: values.note ?? null,
+          createdAt: values.createdAt ?? stamp,
+          updatedAt: values.updatedAt ?? stamp,
+        };
+        state.invoices.push(row);
+        return structuredClone(row);
+      },
+      async getInvoiceRequest(id) {
+        const row = state.invoices.find(invoice => invoice.id === id);
+        return row ? structuredClone(row) : null;
+      },
+      async listInvoiceRequests(workspaceId, options = { limit: 50, offset: 0 }) {
+        const rows = state.invoices
+          .filter(invoice => invoice.workspaceId === workspaceId)
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+        return structuredClone(rows.slice(options.offset, options.offset + options.limit));
+      },
+      async updateInvoiceRequest(id, patch) {
+        const index = state.invoices.findIndex(invoice => invoice.id === id);
+        if (index < 0) throw new Error(`Invoice request not found: ${id}`);
+        const updated = { ...state.invoices[index], ...patch, updatedAt: now() };
+        state.invoices[index] = updated;
+        return structuredClone(updated);
       },
     };
   }

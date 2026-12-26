@@ -175,44 +175,47 @@ export class LedgerService {
   }
 
   async grant(input: GrantInput): Promise<GrantResult> {
+    return this.store.transaction(tx => this.grantInTx(tx, input));
+  }
+
+  /** Grant inside an existing transaction (used by payment fulfillment). */
+  async grantInTx(tx: BillingTx, input: GrantInput): Promise<GrantResult> {
     if (!Number.isFinite(input.amountMicro) || input.amountMicro <= 0) {
       throw new BillingError('invalid_billing_argument', 'Grant amount must be a positive integer in micro-credits.');
     }
     const amount = Math.round(input.amountMicro);
-    return this.store.transaction(async (tx) => {
-      const existing = await tx.findLedgerByIdempotencyKey(input.idempotencyKey);
-      if (existing) {
-        const lot = existing.lotId ? await tx.getLot(existing.lotId) : null;
-        return { duplicate: true, lot, ledger: existing };
-      }
-      const account = await this.requireAccount(tx, input.workspaceId);
-      if (account.status === 'closed') {
-        throw new BillingError('billing_account_restricted', 'Cannot grant credits to a closed billing account.');
-      }
-      const lot = await tx.insertLot({
-        workspaceId: input.workspaceId,
-        source: input.source,
-        amount,
-        remaining: amount,
-        expiresAt: input.expiresAt ?? null,
-        orderId: input.orderId ?? null,
-        metadata: input.metadata ?? {},
-      });
-      const balanceAfter = account.balance + amount;
-      const ledger = await tx.insertLedger({
-        workspaceId: input.workspaceId,
-        lotId: lot.id,
-        delta: amount,
-        balanceAfter,
-        entryType: input.source === 'admin_adjust' ? 'adjust' : 'grant',
-        refType: input.refType ?? (input.orderId ? 'payment_order' : 'admin'),
-        refId: input.refId ?? input.orderId ?? null,
-        idempotencyKey: input.idempotencyKey,
-      });
-      await tx.updateAccount(input.workspaceId, { balance: balanceAfter });
-      await this.verifyInvariants(tx, input.workspaceId);
-      return { duplicate: false, lot, ledger };
+    const existing = await tx.findLedgerByIdempotencyKey(input.idempotencyKey);
+    if (existing) {
+      const lot = existing.lotId ? await tx.getLot(existing.lotId) : null;
+      return { duplicate: true, lot, ledger: existing };
+    }
+    const account = await this.requireAccount(tx, input.workspaceId);
+    if (account.status === 'closed') {
+      throw new BillingError('billing_account_restricted', 'Cannot grant credits to a closed billing account.');
+    }
+    const lot = await tx.insertLot({
+      workspaceId: input.workspaceId,
+      source: input.source,
+      amount,
+      remaining: amount,
+      expiresAt: input.expiresAt ?? null,
+      orderId: input.orderId ?? null,
+      metadata: input.metadata ?? {},
     });
+    const balanceAfter = account.balance + amount;
+    const ledger = await tx.insertLedger({
+      workspaceId: input.workspaceId,
+      lotId: lot.id,
+      delta: amount,
+      balanceAfter,
+      entryType: input.source === 'admin_adjust' ? 'adjust' : 'grant',
+      refType: input.refType ?? (input.orderId ? 'payment_order' : 'admin'),
+      refId: input.refId ?? input.orderId ?? null,
+      idempotencyKey: input.idempotencyKey,
+    });
+    await tx.updateAccount(input.workspaceId, { balance: balanceAfter });
+    await this.verifyInvariants(tx, input.workspaceId);
+    return { duplicate: false, lot, ledger };
   }
 
   async hold(input: HoldInput): Promise<HoldResult> {
@@ -434,6 +437,60 @@ export class LedgerService {
       const updated = await tx.updateAccount(input.workspaceId, { balance: balanceAfter });
       await this.verifyInvariants(tx, input.workspaceId);
       return { duplicate: false, ledger, account: updated };
+    });
+  }
+
+  /**
+   * Reclaim unspent credits originating from a specific payment order (refund clawback).
+   * Never touches held credits; already consumed or expired credits are left as-is.
+   */
+  async refundOrder(input: {
+    workspaceId: string;
+    orderId: string;
+    maxMicro: number;
+    idempotencyKey: string;
+    refType?: string;
+    refId?: string;
+  }): Promise<{ duplicate: boolean; reclaimedMicro: number; ledger: CreditLedgerRow }> {
+    const requested = Math.max(0, Math.round(input.maxMicro));
+    return this.store.transaction(async (tx) => {
+      const existing = await tx.findLedgerByIdempotencyKey(input.idempotencyKey);
+      if (existing) {
+        return { duplicate: true, reclaimedMicro: Math.max(0, -existing.delta), ledger: existing };
+      }
+      const account = await this.requireAccount(tx, input.workspaceId);
+      const available = Math.max(0, account.balance - account.held);
+      const initialBudget = Math.min(requested, available);
+      let budget = initialBudget;
+      const lots = (await tx.listLotsByOrder(input.orderId))
+        .filter(lot => lot.workspaceId === input.workspaceId && lot.remaining > 0)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      let touched = 0;
+      let singleLotId: string | null = null;
+      for (const lot of lots) {
+        if (budget <= 0) break;
+        const take = Math.min(lot.remaining, budget);
+        if (take <= 0) continue;
+        await tx.updateLot(lot.id, { remaining: lot.remaining - take });
+        budget -= take;
+        touched += 1;
+        singleLotId = lot.id;
+      }
+      const reclaimed = initialBudget - budget;
+      const balanceAfter = account.balance - reclaimed;
+      const ledger = await tx.insertLedger({
+        workspaceId: input.workspaceId,
+        lotId: touched === 1 ? singleLotId : null,
+        delta: -reclaimed,
+        balanceAfter,
+        entryType: 'refund',
+        refType: input.refType ?? 'refund',
+        refId: input.refId ?? null,
+        idempotencyKey: input.idempotencyKey,
+      });
+      await tx.updateAccount(input.workspaceId, { balance: balanceAfter });
+      await this.verifyInvariants(tx, input.workspaceId);
+      return { duplicate: false, reclaimedMicro: reclaimed, ledger };
     });
   }
 

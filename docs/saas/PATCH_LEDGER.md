@@ -85,6 +85,10 @@
 | 67 | `docs/mcp-phase1-tools.md` | 补充 S4 本地套餐/额度 inspect 投影、错误码与计费读取端点说明 | S4 MCP 手册同步 | 待合并（feat/billing） | - | - |
 | 68 | Studio：`AccountSettings.tsx`、`jobErrors.ts`、`AssetCreationVisuals.tsx`、`AssetGenerationPlaceholder.tsx`、`SoundStudioWorkspace.tsx`、`studio/src/i18n/saas-ui.json` | 本地套餐/额度展示与分辨率上限、余额 0/计划限制/成本上限错误文案（新增 7 键 ×10 语言） | S4 Studio 额度 UI | 待合并（feat/billing） | - | 文案位于 `saas-ui.json`，`npm run check` 通过 |
 | 69 | `tests/cloud/saas-scaffold.test.ts`（另新增 `src/billing/*`、`tests/cloud/saas-billing.test.ts`） | 断言新增 env 默认值；新增账本不变量/幂等/并发冻结/到期回收/余额 0 拒绝/成本上限急停/订阅/权益/路由测试 | S4 测试 | 待合并（feat/billing） | - | 8 个账本与网关测试通过 |
+| 70 | `src/entrypoints/api.ts` | 装配 `PaymentsService`/支付渠道注册表；挂载 `/motion-api/payments/*` 公开回调（验签）与 `/motion-api/admin/billing/*`（鉴权中间件）；启动时注册 60s 维护轮询与 24h 日切对账定时器（仅在 `SAAS_PAYMENTS_ENABLED` 时） | S5 支付装配 | 待合并（feat/payments） | - | 定时器 `unref()` 并注册到 shutdown |
+| 71 | `src/infra/config.saas.ts`、`src/db/schema/saas/billing.ts`、`src/db/schema/saas/index.ts`、`src/db/migrations-saas/meta/_journal.json`（另新增 `src/db/schema/saas/payments.ts`、`0002_saas_payments.sql`、`0002_snapshot.json`） | 新增微信/支付宝 env（全部可选，默认关闭）；`payment_orders` 增幂等键/已退款额/风险标记，`payment_order_items` 增履约时间与结果，`payment_refunds` 增完成时间/失败原因/元数据，新增 `reconcile_diffs` 与 `invoice_requests` 表 | S5 支付 schema 与配置 | 待合并（feat/payments） | - | 远端 PG 已应用 0002 并验证 |
+| 72 | `src/billing/payments/*`（新增：`types`、`signature`、`wechat-pay`、`alipay`、`wechat-notify`、`alipay-notify`、`bill-parser`、`registry`、`service`、`routes`、`index`）、`src/billing/reconcile.ts`（新增）、`src/billing/{errors,store,memory-store,pg-store,ledger,routes,index}.ts`（S2/S4 新增目录内扩展）、`src/admin/billing.ts`（新增） | 统一支付抽象、RSA2/APIv3 签名与验签解密、订单状态机与幂等履约、两重确认/超时关单/退款回收/发票申请的 `PaymentsService`、微信/支付宝渠道与账单解析、日切对账与差异告警、管理端订单/退款/加额度/发票端点 | S5 PAY-1~7 | 待合并（feat/payments） | - | 均为 fork 新增目录/文件，不扩大上游补丁面 |
+| 73 | `tests/cloud/saas-payments.test.ts`（新增） | 覆盖下单幂等/服务端金额、订阅续期/席位/试用、回调重复与金额篡改拒绝、关单/轮询兜底/履约重试、退款与积分回收、对账差异、微信 APIv3 与支付宝 RSA2 请求/回调验签及账单解析、管理端权限/加额度/发票 | S5 测试 | 待合并（feat/payments） | - | 9 个用例通过 |
 
 ## S1 grep 允许项（`open-design.ai|releases.open-design|r.open-design`，范围 `src shared gateway studio scripts`）
 

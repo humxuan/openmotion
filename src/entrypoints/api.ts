@@ -156,6 +156,10 @@ import { createBillingServiceForDb } from '../billing/runtime.ts';
 import { LedgerBillingHooks } from '../billing/hooks.ts';
 import { ensureBillingSeed } from '../billing/seed.ts';
 import type { BillingService } from '../billing/service.ts';
+import { PaymentsService } from '../billing/payments/service.ts';
+import { createPaymentProviderRegistryFromConfig } from '../billing/payments/registry.ts';
+import { createPaymentPublicRoutes } from '../billing/payments/routes.ts';
+import { createAdminBillingRoutes } from '../admin/billing.ts';
 import { createOnboardingRoutes } from '../routes/onboarding.ts';
 import { renderCloudInstallGuide } from '../services/cloud-onboarding.ts';
 import { createProjectsRouter } from '../routes/projects.ts';
@@ -389,6 +393,7 @@ export interface CreateApiAppDeps {
   readonly logger?: Logger;
   readonly providerCredentials?: ProviderCredentialService;
   readonly billing?: BillingService;
+  readonly payments?: PaymentsService;
   readonly trackingEnv?: NodeJS.ProcessEnv;
   readonly trackingOptions?: CloudTrackingOptions;
   readonly runtimeRoot?: string;
@@ -422,6 +427,7 @@ export interface ApiAppServices {
   readonly mediaJobs: MediaJobPort;
   readonly mcpDispatcher: McpToolDispatcher;
   readonly billing?: BillingService;
+  readonly payments?: PaymentsService;
 }
 
 export interface ApiServerHandle {
@@ -2331,6 +2337,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const billing =
     deps.billing ??
     (config.SAAS_BILLING_ENABLED ? createBillingServiceForDb(db, config) : undefined);
+  const payments = deps.payments ?? (billing
+    ? new PaymentsService({
+        billing,
+        providers: createPaymentProviderRegistryFromConfig(config),
+        logger: {
+          info: (message, meta) => logger.info(message, meta),
+          warn: (message, meta) => logger.warn(message, meta),
+        },
+      })
+    : undefined);
   const billingHooks = billing ? new LedgerBillingHooks(billing) : undefined;
   const gateway =
     deps.gateway ??
@@ -2500,6 +2516,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     mediaJobs,
     mcpDispatcher,
     ...(billing ? { billing } : {}),
+    ...(payments ? { payments } : {}),
   };
 
   // AMR identity is legacy cloud wiring: only auto-construct it when explicitly enabled.
@@ -3420,6 +3437,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   });
   app.use('/motion-api/account/*', authWithWelcome);
   app.use('/motion-api/billing/*', authWithWelcome);
+  app.use('/motion-api/admin/*', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers/*', authWithWelcome);
 
@@ -3474,7 +3492,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route(httpPaths.assetsMount, createAssetRoutes({ assetService: assets }));
   app.route('/motion-api', createExportRoutes({ exportService: exportsService }));
   app.route('/motion-api', createProviderRoutes({ credentials: credentialService }));
-  if (billing) app.route('/motion-api', createBillingRoutes({ billing }));
+  if (billing) app.route('/motion-api', createBillingRoutes({ billing, ...(payments ? { payments } : {}) }));
+  if (payments) app.route('/motion-api', createPaymentPublicRoutes({ payments }));
+  if (billing) app.route('/motion-api', createAdminBillingRoutes({ billing, ...(payments ? { payments } : {}) }));
   app.route(
     '/motion-api/models',
     createModelRoutes({
@@ -4046,6 +4066,29 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     cleanupTimer.unref();
     shutdown.register('oauth-dcr-cleanup', () => {
       clearInterval(cleanupTimer);
+    });
+  }
+
+  if (services.payments && config.SAAS_PAYMENTS_ENABLED) {
+    const payments = services.payments;
+    const maintenanceTimer = setInterval(() => {
+      void payments.runMaintenance().catch((error) => {
+        logger.warn('Payments maintenance failed', { error: error instanceof Error ? error.message : String(error) });
+      });
+    }, 60_000);
+    maintenanceTimer.unref();
+    shutdown.register('payments-maintenance', () => {
+      clearInterval(maintenanceTimer);
+    });
+    const reconcileTimer = setInterval(() => {
+      const billDate = new Date(Date.now() - 24 * 60 * 60_000).toISOString().slice(0, 10);
+      void payments.runReconcile({ billDate }).catch((error) => {
+        logger.warn('Daily payment reconciliation failed', { billDate, error: error instanceof Error ? error.message : String(error) });
+      });
+    }, 24 * 60 * 60_000);
+    reconcileTimer.unref();
+    shutdown.register('payments-reconcile', () => {
+      clearInterval(reconcileTimer);
     });
   }
 

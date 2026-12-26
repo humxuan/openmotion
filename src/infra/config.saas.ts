@@ -100,6 +100,27 @@ export const saasEnvSchema = z.object({
   BILLING_PRORATION_MODE: optionalString,
   CREDIT_EXPIRY_REMIND_DAYS: optionalString,
   CREDIT_PLAN_GRANT_ROLLOVER: booleanEnv.default(false),
+
+  // ---------------------------------------------------------------------------
+  // S5 payments: WeChat Pay APIv3 + Alipay (all optional; routes disabled until configured)
+  // ---------------------------------------------------------------------------
+  WECHAT_PAY_APP_ID: optionalString,
+  WECHAT_PAY_MCH_ID: optionalString,
+  WECHAT_PAY_MCH_SERIAL_NO: optionalString,
+  WECHAT_PAY_PRIVATE_KEY: optionalString,
+  WECHAT_PAY_API_V3_KEY: optionalString,
+  WECHAT_PAY_PLATFORM_PUBLIC_KEY: optionalString,
+  WECHAT_PAY_PLATFORM_CERTIFICATES: optionalString,
+  WECHAT_PAY_PLATFORM_SERIAL: optionalString,
+  WECHAT_PAY_NOTIFY_URL: optionalUrl,
+  WECHAT_PAY_BASE_URL: optionalUrl,
+  ALIPAY_APP_ID: optionalString,
+  ALIPAY_GATEWAY_URL: optionalUrl,
+  ALIPAY_PRIVATE_KEY: optionalString,
+  ALIPAY_PUBLIC_KEY: optionalString,
+  ALIPAY_NOTIFY_URL: optionalUrl,
+  ALIPAY_RETURN_URL: optionalUrl,
+  PAYMENT_ORDER_TTL_MINUTES: optionalInt,
 });
 
 export type SaasConfig = z.infer<typeof saasEnvSchema>;

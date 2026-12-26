@@ -1,12 +1,14 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { and, asc, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { asInsert, asUpdate } from '../db/helpers.ts';
 import * as saasSchema from '../db/schema/saas/index.ts';
 import {
-  billingAccounts, creditLots, creditLedger, creditPacks, modelCatalog, plans, pricingCatalog,
-  subscriptions, usageEvents, usageHolds,
+  billingAccounts, creditLots, creditLedger, creditPacks, modelCatalog, paymentOrderEvents,
+  paymentOrderItems, paymentOrders, paymentRefunds, plans, pricingCatalog, subscriptions,
+  usageEvents, usageHolds,
 } from '../db/schema/saas/index.ts';
+import { invoiceRequests, reconcileDiffs } from '../db/schema/saas/payments.ts';
 import type { BillingAccountRow, BillingStore, BillingTx, CreditLotRow, UsageHoldRow } from './store.ts';
 
 type SaasDb = NodePgDatabase<typeof saasSchema>;
@@ -319,6 +321,201 @@ function createPgTx(tx: SaasTx): BillingTx {
         .update(modelCatalog)
         .set(asUpdate(modelCatalog, { minPlan, updatedAt: new Date() }))
         .where(and(eq(modelCatalog.provider, provider), eq(modelCatalog.modelId, modelId)));
+    },
+    async listLotsByOrder(orderId) {
+      return tx.select().from(creditLots).where(eq(creditLots.orderId, orderId));
+    },
+    async insertOrder(values) {
+      const [row] = await tx.insert(paymentOrders).values(asInsert(paymentOrders, values)).returning();
+      return row;
+    },
+    async getOrder(id) {
+      const [row] = await tx.select().from(paymentOrders).where(eq(paymentOrders.id, id)).limit(1);
+      return row ?? null;
+    },
+    async getOrderByOutTradeNo(outTradeNo) {
+      const [row] = await tx.select().from(paymentOrders).where(eq(paymentOrders.outTradeNo, outTradeNo)).limit(1);
+      return row ?? null;
+    },
+    async findOrderByIdempotencyKey(workspaceId, key) {
+      const [row] = await tx
+        .select()
+        .from(paymentOrders)
+        .where(and(eq(paymentOrders.workspaceId, workspaceId), eq(paymentOrders.idempotencyKey, key)))
+        .limit(1);
+      return row ?? null;
+    },
+    async updateOrder(id, patch) {
+      const [row] = await tx
+        .update(paymentOrders)
+        .set(asUpdate(paymentOrders, { ...(patch as Record<string, unknown>), updatedAt: new Date() }))
+        .where(eq(paymentOrders.id, id))
+        .returning();
+      if (!row) throw new Error(`Payment order not found: ${id}`);
+      return row;
+    },
+    async listOrders(workspaceId, options) {
+      const filters = [eq(paymentOrders.workspaceId, workspaceId)];
+      if (options.status) filters.push(eq(paymentOrders.status, options.status));
+      return tx
+        .select()
+        .from(paymentOrders)
+        .where(and(...filters))
+        .orderBy(desc(paymentOrders.createdAt))
+        .limit(options.limit)
+        .offset(options.offset);
+    },
+    async listOrdersByStatus(status) {
+      return tx.select().from(paymentOrders).where(eq(paymentOrders.status, status));
+    },
+    async listOrdersForReconcile(provider, from, to) {
+      return tx
+        .select()
+        .from(paymentOrders)
+        .where(and(
+          eq(paymentOrders.provider, provider),
+          inArray(paymentOrders.status, ['paid', 'fulfilled', 'refunded', 'partial_refunded']),
+          sql`coalesce(${paymentOrders.paidAt}, ${paymentOrders.createdAt}) >= ${from}`,
+          sql`coalesce(${paymentOrders.paidAt}, ${paymentOrders.createdAt}) < ${to}`,
+        ));
+    },
+    async insertOrderItem(values) {
+      const [row] = await tx.insert(paymentOrderItems).values(asInsert(paymentOrderItems, values)).returning();
+      return row;
+    },
+    async getOrderItem(id) {
+      const [row] = await tx.select().from(paymentOrderItems).where(eq(paymentOrderItems.id, id)).limit(1);
+      return row ?? null;
+    },
+    async listOrderItems(orderId) {
+      return tx.select().from(paymentOrderItems).where(eq(paymentOrderItems.orderId, orderId)).orderBy(asc(paymentOrderItems.createdAt));
+    },
+    async updateOrderItem(id, patch) {
+      const [row] = await tx
+        .update(paymentOrderItems)
+        .set(asUpdate(paymentOrderItems, patch))
+        .where(eq(paymentOrderItems.id, id))
+        .returning();
+      if (!row) throw new Error(`Payment order item not found: ${id}`);
+      return row;
+    },
+    async insertOrderEvent(values) {
+      const [inserted] = await tx
+        .insert(paymentOrderEvents)
+        .values(asInsert(paymentOrderEvents, values))
+        .onConflictDoNothing()
+        .returning();
+      if (inserted) return { inserted: true, row: inserted };
+      const [existing] = await tx
+        .select()
+        .from(paymentOrderEvents)
+        .where(and(
+          eq(paymentOrderEvents.provider, values.provider),
+          eq(paymentOrderEvents.providerEventId, values.providerEventId),
+        ))
+        .limit(1);
+      if (!existing) throw new Error('Payment event insert conflicted without an existing row');
+      return { inserted: false, row: existing };
+    },
+    async getOrderEvent(provider, providerEventId) {
+      const [row] = await tx
+        .select()
+        .from(paymentOrderEvents)
+        .where(and(eq(paymentOrderEvents.provider, provider), eq(paymentOrderEvents.providerEventId, providerEventId)))
+        .limit(1);
+      return row ?? null;
+    },
+    async markOrderEventProcessed(id, at) {
+      await tx.update(paymentOrderEvents).set(asUpdate(paymentOrderEvents, { processedAt: at })).where(eq(paymentOrderEvents.id, id));
+    },
+    async insertRefund(values) {
+      const [row] = await tx.insert(paymentRefunds).values(asInsert(paymentRefunds, values)).returning();
+      return row;
+    },
+    async getRefund(id) {
+      const [row] = await tx.select().from(paymentRefunds).where(eq(paymentRefunds.id, id)).limit(1);
+      return row ?? null;
+    },
+    async getRefundByOutRefundNo(outRefundNo) {
+      const [row] = await tx.select().from(paymentRefunds).where(eq(paymentRefunds.outRefundNo, outRefundNo)).limit(1);
+      return row ?? null;
+    },
+    async updateRefund(id, patch) {
+      const [row] = await tx
+        .update(paymentRefunds)
+        .set(asUpdate(paymentRefunds, { ...(patch as Record<string, unknown>), updatedAt: new Date() }))
+        .where(eq(paymentRefunds.id, id))
+        .returning();
+      if (!row) throw new Error(`Payment refund not found: ${id}`);
+      return row;
+    },
+    async listRefundsByOrder(orderId) {
+      return tx.select().from(paymentRefunds).where(eq(paymentRefunds.orderId, orderId)).orderBy(asc(paymentRefunds.createdAt));
+    },
+    async listRefundsByStatus(status) {
+      return tx.select().from(paymentRefunds).where(eq(paymentRefunds.status, status));
+    },
+    async listRefundsForReconcile(provider, from, to) {
+      const rows = await tx
+        .select({ refund: paymentRefunds })
+        .from(paymentRefunds)
+        .innerJoin(paymentOrders, eq(paymentRefunds.orderId, paymentOrders.id))
+        .where(and(
+          eq(paymentOrders.provider, provider),
+          sql`coalesce(${paymentRefunds.completedAt}, ${paymentRefunds.updatedAt}, ${paymentRefunds.createdAt}) >= ${from}`,
+          sql`coalesce(${paymentRefunds.completedAt}, ${paymentRefunds.updatedAt}, ${paymentRefunds.createdAt}) < ${to}`,
+        ));
+      return rows.map(row => row.refund);
+    },
+    async listRefunds(workspaceId, options) {
+      return tx
+        .select()
+        .from(paymentRefunds)
+        .where(eq(paymentRefunds.workspaceId, workspaceId))
+        .orderBy(desc(paymentRefunds.createdAt))
+        .limit(options.limit)
+        .offset(options.offset);
+    },
+    async insertReconcileDiff(values) {
+      const [row] = await tx.insert(reconcileDiffs).values(asInsert(reconcileDiffs, values)).returning();
+      return row;
+    },
+    async listReconcileDiffs(filter = {}) {
+      const filters = [];
+      if (filter.billDate) filters.push(eq(reconcileDiffs.billDate, filter.billDate));
+      if (filter.provider) filters.push(eq(reconcileDiffs.provider, filter.provider));
+      const base = filters.length > 0
+        ? tx.select().from(reconcileDiffs).where(and(...filters))
+        : tx.select().from(reconcileDiffs);
+      const limit = filter.limit ?? 200;
+      const offset = filter.offset ?? 0;
+      return base.orderBy(desc(reconcileDiffs.createdAt)).limit(limit).offset(offset);
+    },
+    async insertInvoiceRequest(values) {
+      const [row] = await tx.insert(invoiceRequests).values(asInsert(invoiceRequests, values)).returning();
+      return row;
+    },
+    async getInvoiceRequest(id) {
+      const [row] = await tx.select().from(invoiceRequests).where(eq(invoiceRequests.id, id)).limit(1);
+      return row ?? null;
+    },
+    async listInvoiceRequests(workspaceId, options = { limit: 50, offset: 0 }) {
+      return tx
+        .select()
+        .from(invoiceRequests)
+        .where(eq(invoiceRequests.workspaceId, workspaceId))
+        .orderBy(desc(invoiceRequests.createdAt))
+        .limit(options.limit)
+        .offset(options.offset);
+    },
+    async updateInvoiceRequest(id, patch) {
+      const [row] = await tx
+        .update(invoiceRequests)
+        .set(asUpdate(invoiceRequests, { ...(patch as Record<string, unknown>), updatedAt: new Date() }))
+        .where(eq(invoiceRequests.id, id))
+        .returning();
+      if (!row) throw new Error(`Invoice request not found: ${id}`);
+      return row;
     },
   };
 }
