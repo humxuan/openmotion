@@ -5,7 +5,7 @@ import { gatewayRequest, type CloudApiError } from './gatewayClient';
 import { resolveDefaultConsoleUrl } from './accountOffer';
 
 export type CloudProviderDirectory = ProviderDirectory & {
-  gatewayMode?: 'opendesign' | 'mock';
+  gatewayMode?: 'opendesign' | 'mock' | 'own';
   consoleUrl?: string;
   billing?: {
     plan?: string;
@@ -16,7 +16,7 @@ export type CloudProviderDirectory = ProviderDirectory & {
 
 interface CloudCatalogResponse {
   provider?: string;
-  mode?: 'opendesign' | 'mock';
+  mode?: 'opendesign' | 'mock' | 'own';
   defaults?: Partial<Record<ModelKind, string>>;
   models?: Model[];
   // Legacy ProviderDirectory fields (for mocked tests)

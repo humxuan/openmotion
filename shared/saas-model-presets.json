@@ -1,0 +1,133 @@
+{
+  "$schema": "openmotion-saas/model-presets/v1",
+  "note": "默认预设参考当前仓库在用的模型与已知渠道预设整理，全部可被 DB(provider_credentials/model_catalog/pricing_catalog) 或环境变量覆盖。status=ok 可先作为默认值；status=pending_id 表示该模型当前云端在用但正式渠道模型 ID 需在控制台核对后填入，未核对前不要启用；verified 表示是否在仓库内出现过该供应商原生 ID（仍需你的账号实测）。",
+  "updatedAt": "2026-12-25",
+  "providers": [
+    {
+      "id": "volcengine",
+      "label": "火山引擎方舟 Ark",
+      "baseUrl": "https://ark.cn-beijing.volces.com/api/v3",
+      "auth": { "type": "bearer", "envKey": "VOLCENGINE_ARK_API_KEY" },
+      "enabled": true,
+      "capabilities": ["llm", "vision", "image", "video", "tts"],
+      "source": "本仓库 shared/provider-presets.json#doubao + shared/opendesign-models.ts；LLM 预设参考 OpenDesign KNOWN_PROVIDERS(Volcengine Ark)",
+      "models": [
+        { "modelId": "doubao-seed-1-6", "alias": "doubao-seed-1-6", "modality": "llm", "caps": ["chat", "tools", "vision"], "default": true, "status": "ok", "verified": false },
+        { "modelId": "doubao-seed-1-6-thinking", "alias": "doubao-seed-1-6-thinking", "modality": "llm", "caps": ["chat", "tools", "reasoning"], "status": "ok", "verified": false },
+        { "modelId": "deepseek-v3", "alias": "ark-deepseek-v3", "modality": "llm", "caps": ["chat"], "status": "ok", "verified": false, "note": "方舟托管的 DeepSeek 选项，可与自建 DeepSeek 渠道二选一" },
+
+        { "modelId": "doubao-seedream-3-0-t2i-250415", "alias": "seedream-3.0", "modality": "image", "caps": ["t2i"], "default": true, "status": "ok", "verified": true, "source": "OpenDesign apps/daemon/src/media/models.ts volcengine" },
+        { "modelId": "doubao-seededit-3-0-i2i-250628", "alias": "seededit-3.0", "modality": "image", "caps": ["i2i", "edit"], "status": "ok", "verified": true, "source": "OpenDesign apps/daemon/src/media/models.ts volcengine" },
+        { "modelId": "", "alias": "seedream-5.5", "modality": "image", "caps": ["t2i", "edit"], "status": "pending_id", "verified": false, "note": "当前 OpenMotion 云端在用（shared/opendesign-models.ts），需在方舟控制台确认正式模型 ID（或接入点 ep-xxx）后填入 modelId 并启用" },
+        { "modelId": "", "alias": "seedream-5.0-flash", "modality": "image", "caps": ["t2i"], "status": "pending_id", "verified": false, "note": "当前云端在用，size 选项 1K/1.5K/2K" },
+
+        { "modelId": "doubao-seedance-2-5-260628", "alias": "seedance-2.5", "modality": "video", "caps": ["t2v", "i2v"], "default": true, "status": "ok", "verified": true, "source": "OpenMotion shared/opendesign-models.ts（云端在用，同名原生 ID）" },
+        { "modelId": "doubao-seedance-2-5-flash-261115", "alias": "seedance-2.5-flash", "modality": "video", "caps": ["t2v", "i2v"], "status": "ok", "verified": true, "source": "OpenMotion shared/opendesign-models.ts（云端在用，同名原生 ID）" },
+        { "modelId": "doubao-seedance-2-0-260128", "alias": "seedance-2.0", "modality": "video", "caps": ["t2v", "i2v", "audio"], "status": "ok", "verified": true, "source": "OpenDesign media/models.ts（默认视频模型）" },
+        { "modelId": "doubao-seedance-2-0-fast-260128", "alias": "seedance-2.0-fast", "modality": "video", "caps": ["t2v", "i2v", "audio"], "status": "ok", "verified": true },
+        { "modelId": "doubao-seedance-1-0-pro-250528", "alias": "seedance-1.0-pro", "modality": "video", "caps": ["t2v", "i2v"], "status": "ok", "verified": true },
+        { "modelId": "doubao-seedance-1-0-lite-i2v-250428", "alias": "seedance-1.0-lite-i2v", "modality": "video", "caps": ["i2v"], "status": "ok", "verified": true },
+        { "modelId": "doubao-seedance-1-0-lite-t2v-250428", "alias": "seedance-1.0-lite-t2v", "modality": "video", "caps": ["t2v"], "status": "ok", "verified": true },
+
+        { "modelId": "doubao-tts", "alias": "doubao-tts", "modality": "audio", "caps": ["tts"], "default": true, "status": "ok", "verified": true, "note": "OpenDesign 里为逻辑模型 ID；真实接口可能走火山语音(豆包语音)或方舟音频接口，开发时确认 endpoint/voice 后填入" },
+        { "modelId": "", "alias": "byteplus-tts-2", "modality": "audio", "caps": ["tts"], "status": "pending_id", "verified": false, "note": "当前云端在用，需确认 ID 与接口" }
+      ]
+    },
+    {
+      "id": "deepseek",
+      "label": "DeepSeek",
+      "baseUrl": "https://api.deepseek.com/v1",
+      "auth": { "type": "bearer", "envKey": "DEEPSEEK_API_KEY" },
+      "enabled": true,
+      "capabilities": ["llm"],
+      "source": "本仓库 shared/provider-presets.json#deepseek + OpenDesign KNOWN_PROVIDERS",
+      "models": [
+        { "modelId": "deepseek-v4-flash", "alias": "deepseek-v4-flash", "modality": "llm", "caps": ["chat", "tools"], "default": true, "status": "ok", "verified": false },
+        { "modelId": "deepseek-v4-pro", "alias": "deepseek-v4-pro", "modality": "llm", "caps": ["chat", "tools", "reasoning"], "status": "ok", "verified": false }
+      ]
+    },
+    {
+      "id": "aliyun",
+      "label": "阿里云百炼 DashScope",
+      "baseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "auth": { "type": "bearer", "envKey": "ALIYUN_BAILIAN_API_KEY" },
+      "enabled": false,
+      "capabilities": ["llm", "image", "video", "tts", "asr"],
+      "source": "OpenDesign KNOWN_PROVIDERS(Qwen)",
+      "models": [
+        { "modelId": "qwen-plus", "alias": "qwen-plus", "modality": "llm", "caps": ["chat", "tools"], "status": "ok", "verified": false },
+        { "modelId": "qwen-max", "alias": "qwen-max", "modality": "llm", "caps": ["chat", "tools"], "status": "ok", "verified": false },
+        { "modelId": "qwen-turbo", "alias": "qwen-turbo", "modality": "llm", "caps": ["chat"], "status": "ok", "verified": false },
+        { "modelId": "qwen3-coder-plus", "alias": "qwen3-coder-plus", "modality": "llm", "caps": ["chat", "tools"], "status": "ok", "verified": false },
+        { "modelId": "", "alias": "wan-2.7", "modality": "video", "caps": ["t2v"], "status": "pending_id", "verified": false, "note": "当前 OpenMotion 云端在用；百炼原生视频模型 ID 需核对（接口为异步 tasks）" },
+        { "modelId": "", "alias": "qwen-image", "modality": "image", "caps": ["t2i"], "status": "pending_id", "verified": false }
+      ]
+    },
+    {
+      "id": "minimax",
+      "label": "MiniMax",
+      "baseUrl": "https://api.minimaxi.com/v1",
+      "auth": { "type": "bearer", "envKey": "MINIMAX_API_KEY" },
+      "enabled": false,
+      "capabilities": ["llm", "tts", "video"],
+      "source": "本仓库 shared/provider-presets.json#minimax + OpenDesign KNOWN_PROVIDERS",
+      "models": [
+        { "modelId": "MiniMax-M2.7-highspeed", "alias": "MiniMax-M2.7-highspeed", "modality": "llm", "caps": ["chat", "tools"], "status": "ok", "verified": false },
+        { "modelId": "MiniMax-M2.7", "alias": "MiniMax-M2.7", "modality": "llm", "caps": ["chat", "tools"], "status": "ok", "verified": false },
+        { "modelId": "minimax-tts", "alias": "minimax-tts", "modality": "audio", "caps": ["tts"], "status": "pending_id", "verified": false, "note": "OpenDesign 里的逻辑 ID，接口按 MiniMax TTS API 对接" }
+      ]
+    },
+    {
+      "id": "openai-compatible",
+      "label": "OpenAI 兼容自定义网关/中转",
+      "baseUrl": "",
+      "auth": { "type": "bearer", "envKey": "OPENAI_COMPAT_API_KEY" },
+      "enabled": false,
+      "capabilities": ["llm", "vision", "image"],
+      "models": [
+        { "modelId": "", "alias": "custom", "modality": "llm", "caps": ["chat", "tools", "vision"], "status": "pending_id", "verified": false, "note": "由管理员/租户在设置里填写 baseUrl 与模型" }
+      ]
+    },
+    {
+      "id": "self-hosted",
+      "label": "自托管推理（vLLM / Ollama / Whisper / CosyVoice）",
+      "baseUrl": "",
+      "auth": { "type": "none-or-bearer", "envKey": "SELF_HOSTED_PROVIDER_TOKEN" },
+      "enabled": false,
+      "capabilities": ["llm", "image", "tts", "asr"],
+      "models": [
+        { "modelId": "faster-whisper-large-v3", "alias": "local-whisper", "modality": "asr", "caps": ["asr"], "status": "ok", "verified": false, "note": "需在 PROVIDER_ALLOWED_HOSTS 放行内网地址" },
+        { "modelId": "cosyvoice-2", "alias": "cosy-tts", "modality": "audio", "caps": ["tts"], "status": "pending_id", "verified": false }
+      ]
+    }
+  ],
+  "routes": {
+    "agent": {
+      "primary": "volcengine:doubao-seed-1-6",
+      "thinking": "volcengine:doubao-seed-1-6-thinking",
+      "vision": "volcengine:doubao-seed-1-6",
+      "fallback": ["deepseek:deepseek-v4-flash"]
+    },
+    "image": {
+      "default": "volcengine:doubao-seedream-3-0-t2i-250415",
+      "edit": "volcengine:doubao-seededit-3-0-i2i-250628",
+      "pendingUpgrade": ["volcengine:seedream-5.5", "volcengine:seedream-5.0-flash"]
+    },
+    "video": {
+      "default": "volcengine:doubao-seedance-2-5-260628",
+      "fast": "volcengine:doubao-seedance-2-5-flash-261115",
+      "fallback": ["volcengine:doubao-seedance-2-0-260128", "volcengine:doubao-seedance-2-0-fast-260128"]
+    },
+    "tts": {
+      "default": "volcengine:doubao-tts",
+      "fallback": ["minimax:minimax-tts"]
+    },
+    "asr": {
+      "default": "self-hosted:faster-whisper-large-v3"
+    },
+    "music": {
+      "default": null,
+      "note": "暂不启用；当前云端用 elevenlabs-music-v2，需另接渠道或后续再定"
+    }
+  }
+}

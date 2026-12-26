@@ -12,7 +12,10 @@ import {
   gatewayCallContextFromAuth,
   type PlatformModelGateway,
 } from '../services/model-gateway.ts';
-import { findLocalProviderReference } from '../providers/registry.ts';
+import { findLocalProviderReference, listProviderDefinitions } from '../providers/registry.ts';
+import { ProviderCredentialService } from '../providers/credentials.ts';
+import type { ProviderConnection } from '../../shared/provider-directory.ts';
+import type { AppConfig } from '../infra/config.ts';
 
 const VALID_DEFAULT_MODEL_REGEX = /^(?:opendesign:)?[a-zA-Z0-9][a-zA-Z0-9._/-]{0,179}$/;
 
@@ -30,7 +33,11 @@ export interface ModelRoutesDeps {
   mediaJobs?: MediaJobPort;
   consoleUrl?: string;
   siteName?: string;
+  credentials?: ProviderCredentialService;
+  config?: Partial<AppConfig>;
 }
+
+
 
 function handleRouteError(c: { json: (body: unknown, status?: 400 | 401 | 402 | 403 | 404 | 409 | 429 | 500 | 501 | 502 | 503) => Response }, error: unknown): Response {
   if (isCloudError(error)) {
@@ -74,6 +81,72 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
   const loadWorkspaceDefaults = async (workspaceId: string): Promise<WorkspaceDefaultModels> => {
     const ws = await deps.authStore.findWorkspaceById(workspaceId);
     return ws?.defaultModels ?? {};
+  };
+
+  const credentialService = deps.credentials ?? new ProviderCredentialService({ config: deps.config });
+
+  const buildProviderConnections = async (workspaceId: string | null): Promise<ProviderConnection[]> => {
+    const definitions = listProviderDefinitions();
+    const states = await credentialService.listPublic(workspaceId, definitions.map(definition => definition.id));
+    const stateByProvider = new Map(states.map(state => [state.provider, state]));
+    const connections: ProviderConnection[] = definitions.map((definition) => {
+      const state = stateByProvider.get(definition.id);
+      const configured = Boolean(state?.configured);
+      const baseUrl = state?.baseUrl ?? definition.baseUrl;
+      return {
+        id: definition.id,
+        label: definition.label,
+        protocol: definition.protocol as ProviderConnection['protocol'],
+        baseUrl,
+        kinds: definition.kinds as ProviderConnection['kinds'],
+        category: definition.category as ProviderConnection['category'],
+        website: '',
+        docs: `/motion-api/models/providers/${definition.id}/reference`,
+        setupRequired: !configured,
+        baseUrlEditable: true,
+        configured,
+        enabled: configured,
+        available: configured,
+        custom: definition.id === 'openai-compatible',
+        credentialSource: state?.credentialSource ?? 'none',
+        reason: configured
+          ? state?.scope === 'workspace'
+            ? 'Workspace BYOK credential configured'
+            : state?.scope === 'platform'
+              ? 'Platform stored credential configured'
+              : 'Environment credential configured'
+          : 'Provider not configured',
+        verification: configured ? 'verified' : 'unverified',
+        ...(state?.keyHint ? { keyHint: state.keyHint } : {}),
+        byokConfigured: Boolean(state?.byokConfigured),
+      };
+    });
+    if (deps.gateway.listProviders) {
+      const gatewayProviders = await deps.gateway.listProviders({ workspaceId: workspaceId ?? 'public' });
+      for (const entry of gatewayProviders) {
+        if (connections.some(connection => connection.id === entry.id)) continue;
+        connections.push({
+          id: entry.id,
+          label: entry.label,
+          protocol: 'media',
+          baseUrl: '',
+          kinds: ['image', 'video', 'audio'],
+          category: 'multimodal',
+          website: '',
+          docs: `/motion-api/models/providers/${entry.id}/reference`,
+          setupRequired: false,
+          baseUrlEditable: false,
+          configured: entry.configured ?? true,
+          enabled: entry.enabled ?? true,
+          available: entry.available ?? true,
+          custom: false,
+          credentialSource: entry.credentialSource ?? 'environment',
+          reason: entry.reason ?? 'Self-hosted model gateway',
+          verification: entry.verification ?? 'verified',
+        });
+      }
+    }
+    return connections;
   };
 
   const getOptionalAuth = (c: { get: (key: 'auth') => AuthContext | undefined }): AuthContext | null => {
@@ -127,6 +200,7 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
         mode: deps.gateway.mode,
         defaults,
         models: filtered,
+        providers: await buildProviderConnections(auth.workspaceId),
       });
     } catch (error) {
       return handleRouteError(c, error);
@@ -143,6 +217,7 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
           mode: deps.gateway.mode,
           defaults: {},
           models,
+          providers: await buildProviderConnections(null),
         });
       }
       assertScope(auth, 'assets:read');
@@ -157,6 +232,7 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
         mode: deps.gateway.mode,
         defaults,
         models,
+        providers: await buildProviderConnections(auth.workspaceId),
       });
     } catch (error) {
       return handleRouteError(c, error);
@@ -168,20 +244,24 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
       const auth = getOptionalAuth(c);
       if (!auth) {
         const models = await loadPublicModels(c.req.raw.signal);
+        const publicProviders = deps.gateway.listProviders
+          ? await deps.gateway.listProviders({ workspaceId: 'public', signal: c.req.raw.signal })
+          : [];
         return c.json({
-          ...buildGatewayStatus(models, {}, null, statusProvider),
+          ...buildGatewayStatus(models, {}, null, publicProviders.length > 0 ? publicProviders : statusProvider),
           ...(deps.consoleUrl ? { consoleUrl: deps.consoleUrl } : {}),
         });
       }
       assertScope(auth, 'assets:read');
       const refresh = c.req.query('refresh') === 'true';
       const ctx = gatewayCallContextFromAuth(auth, { signal: c.req.raw.signal });
-      const [models, defaults, billing] = await Promise.all([
+      const [models, defaults, billing, providerStates] = await Promise.all([
         deps.gateway.listMediaModels(ctx, { refresh }),
         loadWorkspaceDefaults(auth.workspaceId),
         deps.gateway.getBillingSummary
           ? deps.gateway.getBillingSummary(ctx, { refresh })
           : Promise.resolve(null),
+        deps.gateway.listProviders ? deps.gateway.listProviders(ctx) : Promise.resolve(undefined),
       ]);
       // Strip raw balanceUsd from status overview; Studio Billing uses /motion-api/account/summary.
       const redactedBilling = billing
@@ -195,8 +275,15 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
       const statusBilling = localOwnStatus
         ? { plan: 'self-hosted', mediaEntitlement: 'included' as const, hasBalance: true }
         : redactedBilling;
+      const providerList = providerStates && providerStates.length > 0
+        ? providerStates.map(provider => (
+            provider.id === 'opendesign' && deps.siteName?.trim()
+              ? { ...provider, label: deps.siteName.trim() }
+              : provider
+          ))
+        : statusProvider;
       return c.json({
-        ...buildGatewayStatus(models, defaults, statusBilling, statusProvider),
+        ...buildGatewayStatus(models, defaults, statusBilling, providerList),
         ...(deps.consoleUrl ? { consoleUrl: deps.consoleUrl } : {}),
       });
     } catch (error) {

@@ -148,6 +148,8 @@ import { createCatalogRoutes } from '../routes/catalog.ts';
 import { createExportRoutes } from '../routes/exports.ts';
 import { createGameCatalogRoutes, createIsolatedLegacyGamePlayRoutes } from '../routes/games.ts';
 import { createModelRoutes, type MediaJobPort } from '../routes/models.ts';
+import { ProviderCredentialService } from '../providers/credentials.ts';
+import { createProviderRoutes } from '../providers/routes.ts';
 import { createOnboardingRoutes } from '../routes/onboarding.ts';
 import { renderCloudInstallGuide } from '../services/cloud-onboarding.ts';
 import { createProjectsRouter } from '../routes/projects.ts';
@@ -379,6 +381,7 @@ export interface CreateApiAppDeps {
   readonly disableWelcomeBootstrap?: boolean;
   readonly requireBearerOnDevMcp?: boolean;
   readonly logger?: Logger;
+  readonly providerCredentials?: ProviderCredentialService;
   readonly trackingEnv?: NodeJS.ProcessEnv;
   readonly trackingOptions?: CloudTrackingOptions;
   readonly runtimeRoot?: string;
@@ -624,8 +627,11 @@ function createCloudMediaJobsPort(deps: {
           : modality === 'audio'
             ? 'text-to-audio'
             : 'text-to-image';
-    const modelId = typeof input.modelId === 'string' ? input.modelId : 'unknown';
-    const fullModelId = modelId.startsWith('opendesign:') ? modelId : `opendesign:${modelId}`;
+    const storedModelId = typeof input.modelId === 'string' && input.modelId.trim() ? input.modelId.trim() : 'unknown';
+    const separator = storedModelId.indexOf(':');
+    const modelProvider = separator > 0 ? storedModelId.slice(0, separator) : 'opendesign';
+    const modelId = separator > 0 ? storedModelId.slice(separator + 1) : storedModelId;
+    const fullModelId = separator > 0 ? storedModelId : `opendesign:${storedModelId}`;
     const resultLibraryAssets = Array.isArray(result.libraryAssets)
       ? result.libraryAssets.flatMap((entry) => {
           if (!entry || typeof entry !== 'object') return [];
@@ -651,13 +657,13 @@ function createCloudMediaJobsPort(deps: {
       stage: row.stage ?? row.state,
       phase: row.stage ?? row.state,
       progress: Number(row.progress ?? 0),
-      provider: 'opendesign',
+      provider: modelProvider,
       modality,
       mode,
       modelId,
       model: {
         id: fullModelId,
-        provider: 'opendesign',
+        provider: modelProvider,
         modelId,
         label: modelId,
         modality,
@@ -2311,10 +2317,14 @@ export function createApiApp(deps: CreateApiAppDeps): {
     deps.oidc ??
     (config.AUTH_MODE === 'oidc' ? new OidcService(oidcConfigFromAppConfig(config), authCache) : undefined);
   const oauth21 = buildOAuth21Config(config);
+  const credentialService =
+    deps.providerCredentials ??
+    new ProviderCredentialService({ db, config });
   const gateway =
     deps.gateway ??
     createPlatformModelGateway(config, {
       opendesign: { cache: authCache },
+      own: { db, credentials: credentialService, logger },
     });
 
   const catalogFilmstripAutoBake =
@@ -3391,6 +3401,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
     return authWithWelcome(c, next);
   });
   app.use('/motion-api/account/*', authWithWelcome);
+  app.use('/motion-api/workspaces/current/providers', authWithWelcome);
+  app.use('/motion-api/workspaces/current/providers/*', authWithWelcome);
 
   app.route(
     '/',
@@ -3411,6 +3423,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route('/', createArchivesRouter({ archives }));
   app.route(httpPaths.assetsMount, createAssetRoutes({ assetService: assets }));
   app.route('/motion-api', createExportRoutes({ exportService: exportsService }));
+  app.route('/motion-api', createProviderRoutes({ credentials: credentialService }));
   app.route(
     '/motion-api/models',
     createModelRoutes({
@@ -3419,6 +3432,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
       mediaJobs,
       consoleUrl: config.OPENDESIGN_CONSOLE_URL,
       siteName: config.SITE_NAME,
+      credentials: credentialService,
+      config,
     }),
   );
   app.route(

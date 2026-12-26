@@ -20,7 +20,9 @@ export async function runWorkerEntrypoint(): Promise<WorkerRuntimeHandle> {
     modelGatewayMode: config.MODEL_GATEWAY_MODE,
   });
   const modelGateway =
-    config.WORKER_ROLE === 'media' ? createPlatformModelGateway(config) : undefined;
+    config.WORKER_ROLE === 'media'
+      ? createPlatformModelGateway(config, { own: { lazyDb: true } })
+      : undefined;
   return startWorkerRuntime({
     config,
     logger,

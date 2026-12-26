@@ -101,6 +101,10 @@ export interface PlatformModelGateway {
     ctx: GatewayCallContext,
     output: GatewayTaskOutput,
   ): Promise<ReadableStream<Uint8Array>>;
+  cancelTask?(
+    ctx: GatewayCallContext,
+    input: { modality: AssetModality; remoteTaskId: string },
+  ): Promise<void>;
 }
 
 export interface MediaGenerateDeps {
@@ -827,7 +831,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
                 height: item.probed.height ?? null,
                 durationSec: item.probed.durationSec ?? null,
                 prompt: spec.prompt,
-                model: `opendesign:${spec.modelId}`,
+                model: spec.modelId.includes(':') ? spec.modelId : `opendesign:${spec.modelId}`,
                 parameters: spec.parameters,
                 references: referencesJson,
                 parentVersionId: index === 0 ? spec.parentVersionId ?? null : null,
@@ -904,6 +908,13 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
         abortController.signal.aborted || (error instanceof Error && error.message === 'COMMAND_CANCELLED');
       const now = new Date();
       if (isCancelled) {
+        if (claimedJob.remoteId) {
+          try {
+            await deps.gateway.cancelTask?.({ workspaceId, signal: AbortSignal.timeout(30_000) }, { modality: parsedModality ?? 'image', remoteTaskId: claimedJob.remoteId });
+          } catch {
+            // Best-effort upstream cancellation; local job cancellation still proceeds.
+          }
+        }
         try {
           await deps.db
             .update(jobs)

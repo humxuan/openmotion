@@ -40,6 +40,9 @@ test('SaaS flags default off and merge into the application config', () => {
     SAAS_PAYMENTS_ENABLED: false,
     SAAS_AGENT_ENABLED: false,
     SAAS_PROMOS_ENABLED: false,
+    PROVIDER_MOCK_ENABLED: false,
+    PROVIDER_ENCRYPTION_KEY_VERSION: 1,
+    PROVIDER_KILL_SWITCH: false,
   });
   assert.equal(defaults.SITE_NAME, undefined);
   assert.equal(defaults.SITE_ORIGIN, undefined);
@@ -110,9 +113,12 @@ test('getSaasFlags reads switches from the cached application config', () => {
   }
 });
 
-test('SaaS migration sequence stays a no-op until its journal has entries', () => {
+test('SaaS migration sequence activates only when its journal has entries', () => {
   const repoFolder = fileURLToPath(new URL('../../src/db/migrations-saas', import.meta.url));
-  assert.equal(resolveSaasMigrationOptions(repoFolder), null);
+  assert.deepEqual(resolveSaasMigrationOptions(repoFolder), {
+    migrationsFolder: repoFolder,
+    migrationsTable: '__drizzle_migrations_saas',
+  });
 
   const root = mkdtempSync(path.join(os.tmpdir(), 'om-saas-migrations-'));
   try {

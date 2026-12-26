@@ -15,6 +15,22 @@ const booleanEnv = z.preprocess((value) => {
   return value;
 }, z.boolean());
 
+const optionalUrl = z.preprocess(
+  value => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().url().optional(),
+);
+
+const optionalInt = z.preprocess((value) => {
+  if (value === '' || value === null || value === undefined) return undefined;
+  if (typeof value === 'string' && /^-?\d+$/.test(value.trim())) return Number(value.trim());
+  return value;
+}, z.number().int().nonnegative().optional());
+
+const optionalString = z.preprocess(
+  value => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+  z.string().trim().optional(),
+);
+
 export const saasEnvSchema = z.object({
   // Disables upstream AMR identity / desktop handoff wiring when false.
   AMR_ENABLED: booleanEnv.default(false),
@@ -34,6 +50,44 @@ export const saasEnvSchema = z.object({
   MEDIA_PUBLIC_ORIGIN: z.string().url().optional(),
   // Public origin serving content-addressed CMS files (empty = same origin as the app).
   CMS_PUBLIC_ORIGIN: z.string().url().optional(),
+
+  // ---------------------------------------------------------------------------
+  // S2 self-hosted provider gateway (all optional; providers stay unconfigured until set)
+  // ---------------------------------------------------------------------------
+  // Mock provider is deterministic fixtures for dev/offline tests only; disabled by default.
+  PROVIDER_MOCK_ENABLED: booleanEnv.default(false),
+  // AES-256-GCM master key (base64, 32 bytes) for provider_credentials; supports rotation.
+  PROVIDER_ENCRYPTION_KEY: optionalString,
+  PROVIDER_ENCRYPTION_KEY_VERSION: z.preprocess((value) => {
+    if (value === '' || value === null || value === undefined) return undefined;
+    if (typeof value === 'string' && /^\d+$/.test(value.trim())) return Number(value.trim());
+    return value;
+  }, z.number().int().positive().optional()).transform(value => value ?? 1),
+  // Previous keys for rotation: comma separated `<version>:<base64>` entries.
+  PROVIDER_ENCRYPTION_PREVIOUS_KEYS: optionalString,
+  // Comma-separated hostnames allowed as private/self-hosted provider endpoints.
+  PROVIDER_ALLOWED_HOSTS: optionalString,
+  PROVIDER_DAILY_SPEND_CAP_MINOR: optionalInt,
+  PROVIDER_KILL_SWITCH: booleanEnv.default(false),
+  MODEL_ROUTES_JSON: optionalString,
+
+  VOLCENGINE_ARK_BASE_URL: optionalUrl,
+  VOLCENGINE_ARK_API_KEY: optionalString,
+  VOLCENGINE_SPEECH_APP_ID: optionalString,
+  VOLCENGINE_SPEECH_ACCESS_TOKEN: optionalString,
+  DEEPSEEK_BASE_URL: optionalUrl,
+  DEEPSEEK_API_KEY: optionalString,
+  ALIYUN_BAILIAN_BASE_URL: optionalUrl,
+  ALIYUN_BAILIAN_API_KEY: optionalString,
+  MINIMAX_BASE_URL: optionalUrl,
+  MINIMAX_API_KEY: optionalString,
+  KLING_BASE_URL: optionalUrl,
+  KLING_ACCESS_KEY: optionalString,
+  KLING_SECRET_KEY: optionalString,
+  OPENAI_COMPAT_BASE_URL: optionalUrl,
+  OPENAI_COMPAT_API_KEY: optionalString,
+  SELF_HOSTED_BASE_URL: optionalUrl,
+  SELF_HOSTED_PROVIDER_TOKEN: optionalString,
 });
 
 export type SaasConfig = z.infer<typeof saasEnvSchema>;

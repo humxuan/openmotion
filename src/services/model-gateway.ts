@@ -1,4 +1,4 @@
-import type { GatewayStatus, Modality, Model } from '../../shared/gateway.ts';
+import type { GatewayStatus, Modality, Model, ProviderState } from '../../shared/gateway.ts';
 import type { AuthContext } from '../contracts/auth.ts';
 import type { WorkspaceDefaultModels } from '../db/schema/auth.ts';
 import type { AppConfig } from '../infra/config.ts';
@@ -116,6 +116,8 @@ export interface PlatformModelGateway {
   readonly mode: 'opendesign' | 'mock' | 'own';
   listMediaModels(ctx: GatewayCallContext, options?: { refresh?: boolean }): Promise<Model[]>;
   listLinkModels?(ctx: GatewayCallContext): Promise<LinkModelEntry[]>;
+  /** Per-provider status rows for multi-provider gateways (own mode). */
+  listProviders?(ctx: GatewayCallContext): Promise<GatewayStatusProvider[]>;
   uploadReference(
     ctx: GatewayCallContext,
     input: { bytes: Buffer; mimeType: string; idempotencyKey: string },
@@ -142,6 +144,11 @@ export interface PlatformModelGateway {
       parameters?: Record<string, unknown>;
     },
   ): Promise<TranscriptSegment[]>;
+  /** Best-effort upstream cancel when a queued job is aborted locally. */
+  cancelTask?(
+    ctx: GatewayCallContext,
+    input: { modality: Modality; remoteTaskId: string },
+  ): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,6 +186,30 @@ export const GATEWAY_ERROR_MESSAGES: Readonly<Record<string, string>> = {
     'The provider could not confirm whether this audio was generated. The original task has ended and cannot be checked again. Generate again to create a new request.',
   provider_error:
     'The model provider could not complete this request. Try again later or choose another model.',
+  provider_not_configured:
+    'No provider credential is configured for this model. Add a platform key or workspace BYOK key, then try again.',
+  provider_unauthorized:
+    'The model provider rejected the configured credentials. Check the provider key and permissions.',
+  provider_rate_limited:
+    'The model provider rate limit was reached. Wait a moment, then try again.',
+  provider_quota_exhausted:
+    'The model provider quota or balance was exhausted. Check the provider account or choose another model.',
+  provider_timeout:
+    'The model provider timed out. Try again later; the original task was not resubmitted automatically.',
+  provider_unreachable:
+    'The model provider endpoint could not be reached. Check the provider base URL and network policy.',
+  provider_host_blocked:
+    'The model provider host is blocked by outbound policy. Add self-hosted hosts to PROVIDER_ALLOWED_HOSTS.',
+  provider_configuration_invalid:
+    'The model provider configuration is invalid. Check the provider base URL and credentials.',
+  provider_kill_switch:
+    'Model generation is temporarily paused by the deployment operator (PROVIDER_KILL_SWITCH).',
+  content_policy_rejected:
+    'The request was rejected by content policy. Adjust the prompt or reference media, then try again.',
+  insufficient_credits:
+    'The current balance is too low for this request. Top up, then try again.',
+  plan_limit_exceeded:
+    'The current plan does not include this capability. Choose another model or upgrade your plan.',
   asr_provider_unconfigured:
     'ASR transcription is not configured (OPENDESIGN_ASR_URL is unset). Manual captions and SRT/VTT import remain available.',
 };
@@ -200,7 +231,7 @@ export class GatewayError extends Error {
     message?: string,
     options: { status?: number; retryable?: boolean; outcomeUnknown?: boolean } = {},
   ) {
-    super(message ?? GATEWAY_ERROR_MESSAGES[code] ?? 'OpenDesign model gateway request failed');
+    super(message ?? GATEWAY_ERROR_MESSAGES[code] ?? 'Model gateway request failed');
     this.name = 'GatewayError';
     this.code = code;
     this.status = options.status;
@@ -257,11 +288,24 @@ export function createPlatformModelGateway(
     | 'OPENDESIGN_ASR_URL'
     | 'OPENDESIGN_BILLING_SYNC_ENABLED'
   > &
-    Partial<Pick<AppConfig, 'OPENDESIGN_API_URL' | 'OPENDESIGN_INTERNAL_API_TOKEN' | 'OPENDESIGN_LEGACY_ENABLED'>>,
+    Partial<Pick<AppConfig,
+      | 'OPENDESIGN_API_URL' | 'OPENDESIGN_INTERNAL_API_TOKEN' | 'OPENDESIGN_LEGACY_ENABLED'
+      | 'PROVIDER_MOCK_ENABLED' | 'PROVIDER_ENCRYPTION_KEY' | 'PROVIDER_ENCRYPTION_KEY_VERSION'
+      | 'PROVIDER_ENCRYPTION_PREVIOUS_KEYS' | 'PROVIDER_ALLOWED_HOSTS' | 'PROVIDER_DAILY_SPEND_CAP_MINOR'
+      | 'PROVIDER_KILL_SWITCH' | 'MODEL_ROUTES_JSON' | 'PROVIDER_MOCK_ENABLED'
+      | 'VOLCENGINE_ARK_BASE_URL' | 'VOLCENGINE_ARK_API_KEY' | 'VOLCENGINE_SPEECH_APP_ID' | 'VOLCENGINE_SPEECH_ACCESS_TOKEN'
+      | 'DEEPSEEK_BASE_URL' | 'DEEPSEEK_API_KEY'
+      | 'ALIYUN_BAILIAN_BASE_URL' | 'ALIYUN_BAILIAN_API_KEY'
+      | 'MINIMAX_BASE_URL' | 'MINIMAX_API_KEY'
+      | 'KLING_BASE_URL' | 'KLING_ACCESS_KEY' | 'KLING_SECRET_KEY'
+      | 'OPENAI_COMPAT_BASE_URL' | 'OPENAI_COMPAT_API_KEY'
+      | 'SELF_HOSTED_BASE_URL' | 'SELF_HOSTED_PROVIDER_TOKEN'
+      | 'SITE_NAME' | 'DATABASE_URL'
+    >>,
   options: CreateGatewayOptions = {},
 ): PlatformModelGateway {
   if (config.MODEL_GATEWAY_MODE === 'own') {
-    return new OwnModelGateway(options.own);
+    return new OwnModelGateway({ config, ...options.own });
   }
   if (config.MODEL_GATEWAY_MODE === 'mock') {
     return new MockModelGateway(options.mock);
@@ -296,13 +340,18 @@ export interface GatewayStatusProvider {
   readonly id: string;
   readonly label: string;
   readonly reason?: string;
+  readonly enabled?: boolean;
+  readonly configured?: boolean;
+  readonly available?: boolean;
+  readonly credentialSource?: ProviderState['credentialSource'];
+  readonly verification?: ProviderState['verification'];
 }
 
 export function buildGatewayStatus(
   models: readonly Model[],
   defaultModels: WorkspaceDefaultModels,
   billing?: GatewayBillingSummary | null,
-  provider: GatewayStatusProvider = { id: 'opendesign', label: 'Model gateway' },
+  provider: GatewayStatusProvider | readonly GatewayStatusProvider[] = { id: 'opendesign', label: 'Model gateway' },
 ): GatewayStatus {
   const modalities: readonly Modality[] = ['image', 'video', 'audio'];
   const capabilities = modalities.map((modality) => {
@@ -325,37 +374,42 @@ export function buildGatewayStatus(
     if (cap.selectedModelId) routes[cap.modality] = cap.selectedModelId;
   }
 
-  const reason =
-    provider.reason ??
-    (models.length > 0
-      ? 'Model gateway available'
-      : billing?.mediaEntitlement === 'not-included'
-        ? 'The current plan does not include multimodal media models.'
-        : 'No media models are currently available. Check provider configuration or sync models.');
+  const entries: readonly GatewayStatusProvider[] = Array.isArray(provider) ? provider : [provider];
+  const providers: ProviderState[] = entries.map((entry) => {
+    const entryModels = models.filter((model) =>
+      model.provider === entry.id || (entry.id === 'opendesign' && model.provider === 'mock'));
+    const available = entry.available ?? entryModels.length > 0;
+    const reason =
+      entry.reason ??
+      (available
+        ? 'Model gateway available'
+        : billing?.mediaEntitlement === 'not-included'
+          ? 'The current plan does not include multimodal media models.'
+          : 'No media models are currently available. Check provider configuration or sync models.');
+    return {
+      id: entry.id,
+      label: entry.label,
+      enabled: entry.enabled ?? true,
+      configured: entry.configured ?? true,
+      available,
+      credentialSource: entry.credentialSource ?? 'environment',
+      verification: entry.verification ?? 'verified',
+      reason,
+      ...(billing
+        ? {
+            mediaEntitlement: billing.mediaEntitlement,
+            ...(!billing.unavailable && billing.plan ? { plan: billing.plan } : {}),
+            ...(billing.hasBalance !== undefined ? { hasBalance: billing.hasBalance } : {}),
+            ...(billing.mediaEntitlement === 'not-included'
+              ? { entitledModelIds: entryModels.map((m) => m.id) }
+              : {}),
+          }
+        : { mediaEntitlement: 'unknown' as const }),
+    };
+  });
 
   return {
-    providers: [
-      {
-        id: provider.id,
-        label: provider.label,
-        enabled: true,
-        configured: true,
-        available: models.length > 0,
-        credentialSource: 'environment',
-        verification: 'verified',
-        reason,
-        ...(billing
-          ? {
-              mediaEntitlement: billing.mediaEntitlement,
-              ...(!billing.unavailable && billing.plan ? { plan: billing.plan } : {}),
-              ...(billing.hasBalance !== undefined ? { hasBalance: billing.hasBalance } : {}),
-              ...(billing.mediaEntitlement === 'not-included'
-                ? { entitledModelIds: models.map((m) => m.id) }
-                : {}),
-            }
-          : { mediaEntitlement: 'unknown' as const }),
-      },
-    ],
+    providers,
     agents: [],
     routes,
     capabilities,

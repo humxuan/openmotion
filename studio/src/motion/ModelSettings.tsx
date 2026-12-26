@@ -43,10 +43,15 @@ export function ModelSettings({
   const signedOut = useModelSettingsSignedOut(directory.authRequired);
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null);
 
   const data = directory.data;
-  const provider = data?.providers.find(item => item.id === 'opendesign') ?? data?.providers[0];
+  const provider = data?.providers.find(item => item.id === selectedProviderId)
+    ?? data?.providers.find(item => item.id === 'opendesign')
+    ?? data?.providers.find(item => item.configured)
+    ?? data?.providers[0];
   const models = data?.models ?? [];
+  const providerModels = provider ? models.filter(model => model.provider === provider.id) : models;
   const isMockGateway = data?.gatewayMode === 'mock';
 
   async function syncCatalog() {
@@ -95,8 +100,8 @@ export function ModelSettings({
             <div className="om-provider-heading">
               <ProviderAvatar name={provider.label} provider={provider} />
               <div>
-                <h1 className="om-title">{t('OpenDesign Model Gateway')}</h1>
-                <span className="om-muted">{t('Unified platform media generation · No BYOK API keys required')}</span>
+                <h1 className="om-title">{t('Model gateway')}</h1>
+                <span className="om-muted">{t('Self-hosted providers · platform channels and workspace BYOK')}</span>
               </div>
             </div>
             <div className="om-settings-actions">
@@ -115,24 +120,28 @@ export function ModelSettings({
           {isMockGateway && (
             <section className="om-card om-card-stack" role="status" data-mock-gateway="true">
               <div className="om-settings-row">
-                <h2 className="om-subtitle">{t('Local Mock Model Gateway')}</h2>
+                <h2 className="om-subtitle">{t('Local mock provider (deterministic fixtures for development)')}</h2>
                 <span className="om-badge" data-active="true">MODEL_GATEWAY_MODE=mock</span>
               </div>
-              <p className="om-muted">
-                {t('Media generation returns deterministic local fixture assets (PNG image, MP4 video, WAV audio) without external API calls or billing. Configure MODEL_GATEWAY_MODE=opendesign with platform credentials for live models.')}
-              </p>
             </section>
           )}
 
-          <GatewayStatusCard provider={provider} data={data} openAccount={models.length > 0 ? openAccount : undefined} />
+          <ProviderDirectorySection
+            providers={data.providers}
+            selected={provider}
+            onSelect={(id) => setSelectedProviderId(id)}
+            onChanged={() => directory.refresh()}
+          />
+
+          <GatewayStatusCard provider={provider} data={data} openAccount={providerModels.length > 0 ? openAccount : undefined} />
 
           <section className="om-model-section" aria-label={t('Models')}>
             <div className="om-settings-row">
-              <h2 className="om-subtitle">{t('Available models')} <span className="om-muted">{models.length}</span></h2>
+              <h2 className="om-subtitle">{t('Available models')} <span className="om-muted">{providerModels.length}</span></h2>
             </div>
-            {models.length > 0 ? (
+            {providerModels.length > 0 ? (
               <ModelCatalog
-                models={models}
+                models={providerModels}
                 render={model => (
                   <ModelRow
                     key={model.id}
@@ -202,6 +211,130 @@ export function ModelSettingsSignInGuide({ openAccount }: { openAccount?: () => 
         {t('Sign in with OpenDesign')}
       </Button>
     </div>
+  );
+}
+
+function ProviderDirectorySection({
+  providers,
+  selected,
+  onSelect,
+  onChanged,
+}: {
+  providers: ProviderConnection[];
+  selected: ProviderConnection;
+  onSelect: (id: string) => void;
+  onChanged: () => void;
+}) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const [apiKey, setApiKey] = useState('');
+  const [baseUrl, setBaseUrl] = useState(selected.baseUrl ?? '');
+  const [busy, setBusy] = useState(false);
+  const editable = selected.id !== 'opendesign' && !selected.id.startsWith('mock');
+
+  async function handleSave() {
+    setBusy(true);
+    try {
+      const body: Record<string, unknown> = {};
+      if (apiKey.trim()) body.apiKey = apiKey.trim();
+      if (baseUrl.trim() && baseUrl.trim() !== (selected.baseUrl ?? '')) body.baseUrl = baseUrl.trim();
+      if (!body.apiKey && !body.baseUrl && !selected.byokConfigured) {
+        toast.showToast(t('Paste your provider API key'), 'error');
+        return;
+      }
+      await gatewayRequest(`workspaces/current/providers/${encodeURIComponent(selected.id)}`, 'PUT', body);
+      setApiKey('');
+      notifyProvidersChanged();
+      onChanged();
+      toast.showToast(t('Provider key saved'), 'info');
+    } catch (error) {
+      toast.showToast(error instanceof Error ? error.message : t('Could not save settings'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRemove() {
+    setBusy(true);
+    try {
+      await gatewayRequest(`workspaces/current/providers/${encodeURIComponent(selected.id)}`, 'DELETE');
+      setApiKey('');
+      notifyProvidersChanged();
+      onChanged();
+      toast.showToast(t('Provider key removed'), 'info');
+    } catch (error) {
+      toast.showToast(error instanceof Error ? error.message : t('Could not save settings'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="om-card om-card-stack" aria-label={t('Providers')}>
+      <div className="om-settings-row">
+        <h2 className="om-subtitle">{t('Providers')}</h2>
+        <span className="om-muted">{t('Keys are encrypted with AES-256-GCM on the server; only the last 4 characters are returned.')}</span>
+      </div>
+      <div className="om-settings-tags" role="tablist">
+        {providers.map(provider => (
+          <Button
+            key={provider.id}
+            variant="ghost"
+            className="om-button h-auto"
+            data-active={provider.id === selected.id}
+            onClick={() => onSelect(provider.id)}
+          >
+            {provider.label}
+            {provider.configured ? <span className="om-badge" data-active="true">{provider.keyHint ?? t('Configured')}</span> : null}
+          </Button>
+        ))}
+      </div>
+      {editable && (
+        <div key={selected.id}>
+          <div className="om-settings-row">
+            <span className="om-badge" data-active={selected.configured}>
+              {selected.configured ? t('Configured') : t('Not configured')}
+            </span>
+            {selected.keyHint && <span className="om-muted">{selected.keyHint}</span>}
+            {selected.credentialSource === 'stored' && selected.byokConfigured && (
+              <span className="om-badge">{t('Workspace BYOK')}</span>
+            )}
+          </div>
+          <label className="om-muted" htmlFor={`provider-base-url-${selected.id}`}>{t('Base URL')}</label>
+          <input
+            id={`provider-base-url-${selected.id}`}
+            className="om-input"
+            value={baseUrl}
+            onChange={event => setBaseUrl(event.target.value)}
+            placeholder={selected.baseUrl ?? 'https://'}
+            autoComplete="off"
+          />
+          <label className="om-muted" htmlFor={`provider-api-key-${selected.id}`}>{t('API key')}</label>
+          <input
+            id={`provider-api-key-${selected.id}`}
+            className="om-input"
+            type="password"
+            value={apiKey}
+            onChange={event => setApiKey(event.target.value)}
+            placeholder={selected.byokConfigured ? t('Enter a new key to replace the stored key') : t('Paste your provider API key')}
+            autoComplete="off"
+          />
+          <div className="om-settings-actions">
+            <Button variant="ghost" className="om-button h-auto" data-primary disabled={busy} onClick={() => void handleSave()}>
+              {t('Save key')}
+            </Button>
+            {selected.byokConfigured && (
+              <Button variant="ghost" className="om-button h-auto" disabled={busy} onClick={() => void handleRemove()}>
+                {t('Remove key')}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {!editable && (
+        <p className="om-muted">{t('Self-hosted model gateway')}</p>
+      )}
+    </section>
   );
 }
 

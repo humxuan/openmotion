@@ -5,4 +5,4 @@
  * them here. `drizzle.saas.config.ts` points at this file and writes generated SQL to
  * `src/db/migrations-saas/`. Keep upstream business tables in `src/db/schema/index.ts`.
  */
-export {};
+export * from './saas/index.ts';

@@ -25,7 +25,7 @@ export function isUnifiedCloudGateway(providers: readonly ProviderState[] | unde
 }
 
 export function isCloudEmptyCatalog(
-  gateway: { status: GatewayStatus; models: Model[]; mode?: 'opendesign' | 'mock' } | undefined,
+  gateway: { status: GatewayStatus; models: Model[]; mode?: 'opendesign' | 'mock' | 'own' } | undefined,
   compatibleCount: number,
 ): boolean {
   if (!gateway || compatibleCount > 0) return false;

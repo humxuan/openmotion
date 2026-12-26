@@ -14,13 +14,20 @@ export type ProviderConnection = ProviderDefinition & {
   credentialSource: 'stored' | 'environment' | 'local-agent' | 'account' | 'none';
   reason: string;
   verification?: 'unverified' | 'verified' | 'rejected';
+  /** Masked tail of the active credential (never the secret itself). */
+  keyHint?: string;
+  /** Whether this workspace stores its own BYOK credential for the provider. */
+  byokConfigured?: boolean;
 };
 /** Keep registry internals and saved revisions outside the public connection payload. */
 export function publicProviderConnection(provider: ProviderConnection): ProviderConnection {
   const { id, label, protocol, baseUrl, kinds, category, website, docs, setupRequired, baseUrlEditable,
-    configured, enabled, available, custom, credentialSource, reason, verification } = provider;
+    configured, enabled, available, custom, credentialSource, reason, verification, keyHint, byokConfigured } = provider;
   return { id, label, protocol, baseUrl, kinds, category, website, docs, setupRequired, baseUrlEditable,
-    configured, enabled, available, custom, credentialSource, reason, ...(verification ? { verification } : {}) };
+    configured, enabled, available, custom, credentialSource, reason,
+    ...(verification ? { verification } : {}),
+    ...(keyHint ? { keyHint } : {}),
+    ...(byokConfigured !== undefined ? { byokConfigured } : {}) };
 }
 export const modelCapabilities = ['reasoning', 'tools'] as const;
 export const inputModalities = ['vision', 'audio', 'video'] as const;

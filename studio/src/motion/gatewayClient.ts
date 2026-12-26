@@ -14,9 +14,9 @@ const GATEWAY_CACHE_TTL_MS = 5_000;
 const cacheEnabled = typeof process === 'undefined' || (!process.env?.VITEST && process.env?.NODE_ENV !== 'test');
 
 let cacheGeneration = 0;
-let cachedGateway: { value: { status: GatewayStatus; models: Model[]; mode?: 'opendesign' | 'mock' }; expiresAt: number } | null = null;
+let cachedGateway: { value: { status: GatewayStatus; models: Model[]; mode?: 'opendesign' | 'mock' | 'own' }; expiresAt: number } | null = null;
 let inflightModels: Promise<Model[]> | null = null;
-let inflightGateway: Promise<{ status: GatewayStatus; models: Model[]; mode?: 'opendesign' | 'mock' }> | null = null;
+let inflightGateway: Promise<{ status: GatewayStatus; models: Model[]; mode?: 'opendesign' | 'mock' | 'own' }> | null = null;
 let gatewayListenerRegistered = false;
 
 export function invalidateGatewayCache(): void {
@@ -115,7 +115,7 @@ function normalizeStatus(raw: Partial<GatewayStatus> | null | undefined): Gatewa
   };
 }
 
-export async function loadGateway(options?: { refresh?: boolean }): Promise<{ status: GatewayStatus; models: Model[]; mode?: 'opendesign' | 'mock' }> {
+export async function loadGateway(options?: { refresh?: boolean }): Promise<{ status: GatewayStatus; models: Model[]; mode?: 'opendesign' | 'mock' | 'own' }> {
   ensureGatewayInvalidationListener();
   const refresh = Boolean(options?.refresh);
   if (refresh) {
@@ -136,7 +136,7 @@ export async function loadGateway(options?: { refresh?: boolean }): Promise<{ st
     gatewayRequest<Partial<GatewayStatus>>(`models/status${suffix}`)
       .then(res => (Array.isArray(res?.providers) ? res : loadCapabilities().catch(() => res)))
       .catch(loadCapabilities),
-    gatewayRequest<{ models?: Model[]; mode?: 'opendesign' | 'mock' }>(`models/catalog${suffix}`)
+    gatewayRequest<{ models?: Model[]; mode?: 'opendesign' | 'mock' | 'own' }>(`models/catalog${suffix}`)
       .then(async res => (Array.isArray(res?.models) ? res : { models: await loadFallbackModels(), mode: res?.mode }))
       .catch(async () => ({ models: await loadFallbackModels(), mode: undefined })),
   ]).then(([rawStatus, catalog]) => {

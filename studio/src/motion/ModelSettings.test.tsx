@@ -34,7 +34,7 @@ const sampleModels = [
   { id: 'opendesign:video-pro', provider: 'opendesign', modelId: 'video-pro', label: 'Video Pro', modality: 'video', source: 'live', mode: 'text-to-video' },
 ];
 
-it('renders the unified OpenDesign Model Gateway with zero BYOK key or custom BaseURL forms', async () => {
+it('renders a legacy single-provider gateway without BYOK forms', async () => {
   const fetcher = vi.fn(async (url: string) => {
     if (url.includes('models/catalog')) return Response.json({ provider: 'opendesign', mode: 'opendesign', defaults: { image: 'opendesign:image-pro' }, models: sampleModels });
     if (url.includes('models/status')) return Response.json({ providers: [{ id: 'opendesign', label: 'OpenDesign', configured: true, enabled: true, available: true, plan: 'pro' }], routes: {} });
@@ -42,7 +42,8 @@ it('renders the unified OpenDesign Model Gateway with zero BYOK key or custom Ba
   });
   vi.stubGlobal('fetch', fetcher);
   await mount();
-  expect(document.body.textContent).toContain('OpenDesign Model Gateway');
+  expect(document.body.textContent).toContain('Model gateway');
+  expect(document.body.textContent).toContain('Self-hosted model gateway');
   expect(document.body.textContent).toContain('Image Pro');
   expect(document.body.textContent).toContain('Video Pro');
   expect(document.querySelector('input[type="password"]')).toBeNull();
@@ -61,7 +62,7 @@ it('displays the MODEL_GATEWAY_MODE=mock local development banner in mock mode',
   const banner = document.querySelector('[data-mock-gateway="true"]');
   expect(banner).not.toBeNull();
   expect(banner?.textContent).toContain('MODEL_GATEWAY_MODE=mock');
-  expect(banner?.textContent).toContain('Local Mock Model Gateway');
+  expect(banner?.textContent).toContain('Local mock provider');
 });
 
 it('syncs the live catalog and updates workspace defaults via PUT /motion-api/models/defaults', async () => {
@@ -100,6 +101,61 @@ it('reports admin-required 403 errors via floating Toast and recovers from faile
   expect(document.body.textContent).toContain('Image Pro');
   await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Use Image Pro as default"]')!.click());
   expect(document.body.textContent).toContain('Workspace admin permission is required');
+});
+
+it('lists self-hosted providers and saves workspace BYOK keys without echoing secrets', async () => {
+  const writes: Array<{ url: string; method?: string; body: unknown }> = [];
+  let byokConfigured = false;
+  const providers = () => [
+    {
+      id: 'volcengine', label: 'Volcengine Ark', protocol: 'media', baseUrl: 'https://ark.example.test/api/v3',
+      kinds: ['text', 'image', 'video', 'audio'], category: 'multimodal', configured: byokConfigured,
+      enabled: byokConfigured, available: byokConfigured, custom: false,
+      credentialSource: byokConfigured ? 'stored' : 'none',
+      reason: byokConfigured ? 'Workspace BYOK credential configured' : 'Provider not configured',
+      byokConfigured, ...(byokConfigured ? { keyHint: '...a1b2' } : {}),
+    },
+    {
+      id: 'opendesign', label: 'Self-hosted gateway', protocol: 'media', baseUrl: '',
+      kinds: ['image', 'video', 'audio'], category: 'multimodal', configured: true,
+      enabled: true, available: true, custom: false, credentialSource: 'environment',
+      reason: 'Self-hosted model gateway',
+    },
+  ];
+  const catalogModels = [
+    { id: 'volcengine:doubao-seedream-3-0-t2i-250415', provider: 'volcengine', modelId: 'doubao-seedream-3-0-t2i-250415', label: 'Doubao Seedream 3.0', modality: 'image', source: 'live', mode: 'text-to-image' },
+  ];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes('workspaces/current/providers/volcengine') && init?.method === 'PUT') {
+      writes.push({ url, method: init.method, body: JSON.parse(String(init.body)) });
+      byokConfigured = true;
+      return Response.json({ provider: { provider: 'volcengine', configured: true, keyHint: '...a1b2' } });
+    }
+    if (url.includes('models/catalog')) {
+      return Response.json({ provider: 'own', mode: 'own', defaults: {}, models: catalogModels, providers: providers() });
+    }
+    if (url.includes('models/status')) {
+      return Response.json({ providers: [{ id: 'opendesign', label: 'Self-hosted gateway', configured: true, enabled: true, available: true, plan: 'self-hosted' }], routes: {} });
+    }
+    return Response.json({ provider: 'own', mode: 'own', defaults: {}, models: catalogModels, providers: providers() });
+  }));
+  await mount();
+  expect(document.body.textContent).toContain('Volcengine Ark');
+  expect(document.body.textContent).not.toContain('Doubao Seedream 3.0');
+  await act(async () => click('Volcengine Ark'));
+  expect(document.body.textContent).toContain('Doubao Seedream 3.0');
+  const input = document.querySelector<HTMLInputElement>('#provider-api-key-volcengine')!;
+  expect(input).toBeTruthy();
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    setter.call(input, 'sk-byok-secret-a1b2');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => click('Save key'));
+  expect(writes.length).toBe(1);
+  expect(writes[0].url).toContain('/motion-api/workspaces/current/providers/volcengine');
+  expect((writes[0].body as { apiKey: string }).apiKey).toBe('sk-byok-secret-a1b2');
+  expect(document.body.textContent).not.toContain('sk-byok-secret-a1b2');
 });
 
 it('keeps providerListStatus compatibility semantics', () => {

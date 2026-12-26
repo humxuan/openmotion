@@ -27,6 +27,7 @@ import {
   isCloudError,
 } from '../contracts/errors.ts';
 import type { AppConfig } from '../infra/config.ts';
+import { findLocalProviderReference } from '../providers/registry.ts';
 import {
   GatewayError,
   buildGatewayStatus,
@@ -830,7 +831,7 @@ export class McpToolDispatcher {
         throw new CloudError('SERVICE_UNAVAILABLE', 'Model gateway is not wired', { status: 503, applied: false });
       }
       const callCtx = gatewayCallContextFromAuth(auth);
-      const [models, defaults, billing] = await Promise.all([
+      const [models, defaults, billing, providerStates] = await Promise.all([
         this.ports.gateway.listMediaModels(callCtx),
         this.ports.getWorkspaceDefaultModels
           ? this.ports.getWorkspaceDefaultModels(auth.workspaceId)
@@ -838,6 +839,9 @@ export class McpToolDispatcher {
         this.ports.gateway.getBillingSummary
           ? this.ports.gateway.getBillingSummary(callCtx)
           : Promise.resolve(null),
+        this.ports.gateway.listProviders
+          ? this.ports.gateway.listProviders(callCtx)
+          : Promise.resolve(undefined),
       ]);
       // Never leak raw balanceUsd to MCP inspect (advisory entitlement/plan/hasBalance only).
       const safeBilling = billing
@@ -849,7 +853,7 @@ export class McpToolDispatcher {
           }
         : null;
       return {
-        ...buildGatewayStatus(models, defaults, safeBilling),
+        ...buildGatewayStatus(models, defaults, safeBilling, providerStates),
         references: { opendesign: 'openmotion://workflow/media/opendesign' },
       };
     }
@@ -857,22 +861,30 @@ export class McpToolDispatcher {
     if (action === 'reference') {
       requireToolScopes(auth, ['assets:read']);
       const provider = typeof args.provider === 'string' ? args.provider : 'opendesign';
-      if (provider !== 'opendesign') {
+      if (provider === 'opendesign') {
+        const guideUrl = new URL(
+          '../../skills/openmotion-media/references/providers/opendesign.md',
+          import.meta.url,
+        );
+        const content = await readFile(guideUrl, 'utf8');
+        return {
+          provider: 'opendesign',
+          uri: 'openmotion://workflow/media/opendesign',
+          content,
+        };
+      }
+      const localReference = findLocalProviderReference(provider);
+      if (!localReference) {
         throw new CloudError(
           'NOT_FOUND',
-          `Provider '${provider}' is not enabled in cloud deployment. Use provider='opendesign'.`,
+          `Provider '${provider}' is not registered in this deployment.`,
           { status: 404, applied: false },
         );
       }
-      const guideUrl = new URL(
-        '../../skills/openmotion-media/references/providers/opendesign.md',
-        import.meta.url,
-      );
-      const content = await readFile(guideUrl, 'utf8');
       return {
-        provider: 'opendesign',
-        uri: 'openmotion://workflow/media/opendesign',
-        content,
+        provider: localReference.id,
+        uri: localReference.uri,
+        content: localReference.content,
       };
     }
 
@@ -899,7 +911,7 @@ export class McpToolDispatcher {
       const offset = typeof args.offset === 'number' ? args.offset : 0;
       const limit = typeof args.limit === 'number' ? args.limit : 100;
       return {
-        provider: 'opendesign',
+        provider: this.ports.gateway.providerId,
         total: filtered.length,
         offset,
         limit,

@@ -25,6 +25,7 @@ test('MODEL_GATEWAY_MODE defaults to own and the factory returns OwnModelGateway
     NODE_ENV: 'development',
     WORKER_ROLE: 'api',
     AUTH_MODE: 'dev',
+    PROVIDER_MOCK_ENABLED: 'true',
     DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
     REDIS_URL: 'redis://127.0.0.1:6379',
   });

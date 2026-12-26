@@ -57,6 +57,22 @@
 | 40 | Studio：`WorkspaceFrame.tsx`、`ApplicationChrome.tsx`、`ExploreStudios.tsx`、`accountOffer.ts`、`campaignAttribution.ts`、`googleOneTap.tsx`、`magi2LaunchModalConfig.ts`、`mcpShowcaseData.ts`、`SuperAgentPromptPage.tsx`、`useCutoverStatus.ts`、`webAttribution.ts`、`blackFridayCorridorArtworks.ts` | 促销/一键登录/升级提示由 `openmotion-saas-ui` 开关关闭渲染（默认关）；外链、cookie 域、展示媒体改自有 meta/空值；不删组件 | S1 Studio 去云化 | `f73f80b6` | - | 新增 `studio/src/saas/flags.ts` 读 meta；S6 替换为完整品牌/合规文案 |
 | 41 | `tests/cloud/*`（auth-amr-grants、auth-oidc-dev、auth-trusted-hosts、catalog-cas、catalog-filmstrip-autobake、desktop-handoff、game-catalog-and-mcp、model-gateway、mounted-auth、one-tap-routes、opendesign-urls、prism-motion-catalog、saas-scaffold） | 契约随去云化更新：AMR 测试显式开启 `AMR_ENABLED`；URL/状态/摘要/目录断言改为自有默认值 | 测试与实现同步 | `f73f80b6` | - | 无新增失败（与基线失败集完全一致） |
 
+| 42 | `src/db/schema/saas/providers.ts`、`src/db/schema/saas/index.ts`、`src/db/schema/saas.ts`、`src/db/migrations-saas/0000_brainy_night_nurse.sql`、`shared/saas-model-presets.json`、`src/providers/catalog.ts` | 新增 `provider_credentials` / `model_catalog` / `pricing_catalog` 表与首个 SaaS 迁移；模型/定价种子从 `docs/saas/model-presets.example.json` 固化到 `shared/` 并幂等写入 | S2 GW-3/GW-8 | 待合并（feat/providers） | - | 迁移只存在 `migrations-saas/`；已验证远端 PG 第二次迁移与种子幂等 |
+| 43 | `src/infra/config.saas.ts` | 新增 S2 渠道 env（`PROVIDER_*`、Volcengine/DeepSeek/Aliyun/MiniMax/Kling/OpenAI-compatible/Self-hosted）并全部默认关闭/可选 | S2 配置 | 待合并（feat/providers） | - | 上游 `config.ts` 仅保留 S0 的 1 行 merge，不再扩大 |
+| 44 | `src/billing/hooks.ts`（新增） | `BillingHooks` 接口 + `NoopBillingHooks`，网关提交前 `assertAndHold`、失败 `release` | S2 计费钩子 | 待合并（feat/providers） | - | S4 替换实现（冻结/结算） |
+| 45 | `src/providers/*`（新增：`types`、`http`、`crypto`、`env`、`credentials`、`registry`、`routes`、`sync-results`、`mock`、`openai-compatible`、`volcengine-ark`、`deepseek`、`aliyun-bailian`、`minimax`、`kling`、`self-hosted`） | 渠道抽象、SSRF/超时/脱敏 HTTP、AES-256-GCM 密钥库与轮换、BYOK/平台凭据解析、平台路由与各渠道适配器 | S2 GW-3/4/5/6/7/9 | 待合并（feat/providers） | - | MiniMax/Aliyun 媒体端点与 Kling 端点为待实测适配；volcengine TTS 走独立 speech 接口 |
+| 46 | `src/services/model-gateway.ts` | `listProviders` / `cancelTask` 可选接口；新增 provider 错误码与文案；`buildGatewayStatus` 支持多渠道状态；own 工厂注入 config/凭据 | S2 网关契约 | 待合并（feat/providers） | - | 保持旧 `MockModelGateway`/legacy 行为 |
+| 47 | `src/services/own-model-gateway.ts` | 完整实现模型路由（`<provider>:<modelId>`）、BYOK/平台/env 解析、真实适配器提交/轮询/取消/下载/转写、计费 no-op 钩子、mock 兼容、kill switch | S2 GW-1/4/8 | 待合并（feat/providers） | - | mock 仅在 `PROVIDER_MOCK_ENABLED=true` 或未传 config 的测试默认开启 |
+| 48 | `src/routes/models.ts` | `/models`、`/models/catalog` 返回自有渠道列表（无密钥）；`/models/status` 使用多渠道状态；`/providers/:provider/reference` 支持已注册渠道 | S2 API | 待合并（feat/providers） | - | `provider.reason` 可被 Studio 翻译 |
+| 49 | `src/entrypoints/api.ts` | 装配 `ProviderCredentialService`、注入 gateway、挂载 `/motion-api` 渠道路由与鉴权中间件； job 序列化支持多渠道前缀 | S2 装配 | 待合并（feat/providers） | - | 修过 `/workspaces/current/providers` 未走鉴权的问题 |
+| 50 | `src/entrypoints/worker.ts` | own 网关 worker 注入 `lazyDb`，凭据服务按需连接 DB 读取 BYOK | S2 装配 | 待合并（feat/providers） | - | - |
+| 51 | `src/workers/media-generate.ts` | 资产版本模型标识保留 provider 前缀；本地取消时尽力调用 `cancelTask` | S2 取消语义 | 待合并（feat/providers） | - | - |
+| 52 | `src/mcp/tool-dispatcher.ts` | `inspect` 透传多渠道状态；`models` 返回 gateway providerId；`reference` 支持自有已注册渠道 | S2 MCP | 待合并（feat/providers） | - | MCP 仍不暴露任何密钥端点 |
+| 53 | `shared/provider-directory.ts` | `ProviderConnection` 增加可选 `keyHint`/`byokConfigured`（仅安全元数据） | S2 Studio 渠道列表 | 待合并（feat/providers） | - | 公共投影保持密钥不外泄 |
+| 54 | Studio：`ModelSettings.tsx`、`useProviderDirectory.ts`、`gatewayClient.ts`、`AccountSettings.tsx`、`ProviderSetupNotice.tsx`、`studio/src/i18n/saas-ui.json` | 自有渠道列表/切换、BYOK 保存与删除、掩码提示；模式类型扩 `own`；新增 20 个文案键 ×10 语言 | S2 Studio 渠道与 BYOK | 待合并（feat/providers） | - | 旧单渠道响应仍兼容展示 |
+| 55 | `docs/mcp-phase1-tools.md` | 手册补充自有渠道、BYOK、reference 能力说明 | S2 MCP 手册同步 | 待合并（feat/providers） | - | - |
+| 56 | `tests/cloud/saas-providers.test.ts`（新增）、`saas-gateway.test.ts`、`saas-scaffold.test.ts`、`studio/src/motion/ModelSettings.test.tsx` | 覆盖加密/轮换/掩码、SSRF 与错误分类、SSE 流式、图像/视频/TTS、Kling JWT、OwnModelGateway 路由与 mock 兼容、BYOK 路由权限；更新旧断言 | S2 测试 | 待合并（feat/providers） | - | 云端测试无新增失败；Studio 组件测试 7 用例通过 |
+
 ## S1 grep 允许项（`open-design.ai|releases.open-design|r.open-design`，范围 `src shared gateway studio scripts`）
 
 除测试文件（`*.test.*`、`tests/**`）与 i18n 文案 JSON 外，仅剩以下允许项：
