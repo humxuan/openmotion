@@ -14,8 +14,8 @@ const hubPosterUrl = (hash: string | undefined): string =>
 /**
  * Compact curated pool of 24 lightweight AVIF/WebP artworks sourced strictly from
  * the GPT Image 2.0 (`gpt-image-2-6`) and Seedance 2.5 (`seedance-2-5`) multimodal
- * hubs (bundled local hub covers + OpenMotion CDN showcase posters under
- * `releases.open-design.ai`). Bundled hub covers sit first so foreground rings
+ * hubs (bundled local hub covers + self-hosted CDN showcase posters under
+ * the configured `MEDIA_PUBLIC_ORIGIN`). Bundled hub covers sit first so foreground rings
  * paint immediately while keeping `ExploreStudios` decoupled from `curatedCases.ts`.
  */
 export const BLACK_FRIDAY_CORRIDOR_ARTWORKS: readonly string[] = [

@@ -48,7 +48,6 @@ export const DEFAULT_VERIFIED_HTTPS_HOSTS: readonly string[] = [
   'vscode.dev',
   '*.vscode.dev',
   'github.dev',
-  '*.open-design.ai',
 ];
 
 const ALLOWED_NATIVE_APP_SCHEMES = new Set([

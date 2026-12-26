@@ -1,42 +1,52 @@
 {
   "zh-CN": {
     "Self-hosted workspace": "自托管工作区",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS 适配层已接通。计费、渠道与托管 Agent 界面将在后续阶段出现在这里。"
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS 适配层已接通。计费、渠道与托管 Agent 界面将在后续阶段出现在这里。",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "账号已被暂时停用。我们检测到该账号存在异常支付风险，已暂时限制账号访问。如果您认为这是误判，请联系您的管理员。"
   },
   "ja": {
     "Self-hosted workspace": "セルフホストワークスペース",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS アダプター層の接続が完了しました。課金・プロバイダー・ホスト型 Agent の画面は今後のフェーズでここに表示されます。"
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS アダプター層の接続が完了しました。課金・プロバイダー・ホスト型 Agent の画面は今後のフェーズでここに表示されます。",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "アカウントは一時的に停止されています。このアカウントに異常な支払いリスクが検出されたため、アカウントへのアクセスを一時的に停止しました。誤りだと思われる場合は、管理者にお問い合わせください。"
   },
   "ko": {
     "Self-hosted workspace": "셀프 호스팅 워크스페이스",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS 어댑터 레이어가 연결되었습니다. 결제, 공급자, 호스팅 에이전트 화면은 이후 단계에서 여기에 표시됩니다."
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS 어댑터 레이어가 연결되었습니다. 결제, 공급자, 호스팅 에이전트 화면은 이후 단계에서 여기에 표시됩니다.",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "계정이 일시적으로 정지되었습니다. 이 계정에서 비정상적인 결제 위험이 감지되어 계정 접근이 일시적으로 제한되었습니다. 오류라고 생각되면 관리자에게 문의하세요."
   },
   "de": {
     "Self-hosted workspace": "Selbstgehosteter Arbeitsbereich",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "Die SaaS-Adapterschicht ist verbunden. Abrechnung, Anbieter und gehostete Agenten erscheinen in späteren Phasen hier."
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "Die SaaS-Adapterschicht ist verbunden. Abrechnung, Anbieter und gehostete Agenten erscheinen in späteren Phasen hier.",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "Das Konto wurde vorübergehend gesperrt. Wir haben ein ungewöhnliches Zahlungsrisiko für dieses Konto festgestellt und den Kontozugriff vorübergehend gesperrt. Wenn Sie dies für einen Fehler halten, wenden Sie sich bitte an Ihren Administrator."
   },
   "fr": {
     "Self-hosted workspace": "Espace de travail auto-hébergé",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "La couche d’adaptation SaaS est connectée. La facturation, les fournisseurs et les agents hébergés apparaîtront ici dans les phases ultérieures."
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "La couche d’adaptation SaaS est connectée. La facturation, les fournisseurs et les agents hébergés apparaîtront ici dans les phases ultérieures.",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "Le compte est temporairement suspendu. Nous avons détecté un risque de paiement anormal sur ce compte et avons temporairement suspendu l’accès au compte. Si vous pensez qu’il s’agit d’une erreur, veuillez contacter votre administrateur."
   },
   "ru": {
     "Self-hosted workspace": "Самостоятельно размещённое рабочее пространство",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "Уровень адаптации SaaS подключён. Оплата, провайдеры и размещённые агенты появятся здесь на следующих этапах."
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "Уровень адаптации SaaS подключён. Оплата, провайдеры и размещённые агенты появятся здесь на следующих этапах.",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "Учётная запись временно заблокирована. Мы обнаружили аномальный платёжный риск для этой учётной записи и временно ограничили доступ к ней. Если вы считаете это ошибкой, обратитесь к администратору."
   },
   "es": {
     "Self-hosted workspace": "Espacio de trabajo autoalojado",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "La capa de adaptación SaaS está conectada. La facturación, los proveedores y los agentes alojados aparecerán aquí en fases posteriores."
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "La capa de adaptación SaaS está conectada. La facturación, los proveedores y los agentes alojados aparecerán aquí en fases posteriores.",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "La cuenta está suspendida temporalmente. Detectamos un riesgo de pago anormal en esta cuenta y hemos suspendido temporalmente el acceso a la cuenta. Si cree que es un error, póngase en contacto con su administrador."
   },
   "pt-BR": {
     "Self-hosted workspace": "Workspace auto-hospedado",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "A camada de adaptação SaaS está conectada. Faturamento, provedores e agentes hospedados aparecerão aqui em fases posteriores."
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "A camada de adaptação SaaS está conectada. Faturamento, provedores e agentes hospedados aparecerão aqui em fases posteriores.",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "A conta está temporariamente suspensa. Detectamos um risco de pagamento anormal nesta conta e suspendemos temporariamente o acesso à conta. Se acredita que isso é um erro, entre em contato com seu administrador."
   },
   "it": {
     "Self-hosted workspace": "Workspace self-hosted",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "Il livello di adattamento SaaS è collegato. Fatturazione, provider e agenti ospitati compariranno qui nelle fasi successive."
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "Il livello di adattamento SaaS è collegato. Fatturazione, provider e agenti ospitati compariranno qui nelle fasi successive.",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "L’account è temporaneamente sospeso. Abbiamo rilevato un rischio di pagamento anomalo su questo account e abbiamo sospeso temporaneamente l’accesso. Se ritieni che sia un errore, contatta il tuo amministratore."
   },
   "tr": {
     "Self-hosted workspace": "Kendi barındırılan çalışma alanı",
-    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS uyum katmanı bağlandı. Faturalandırma, sağlayıcılar ve barındırılan ajanlar sonraki aşamalarda burada görünecek."
+    "The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.": "SaaS uyum katmanı bağlandı. Faturalandırma, sağlayıcılar ve barındırılan ajanlar sonraki aşamalarda burada görünecek.",
+    "Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.": "Hesap geçici olarak askıya alındı. Bu hesapta olağandışı ödeme riski tespit ettik ve hesap erişimini geçici olarak askıya aldık. Bunun bir hata olduğunu düşünüyorsanız lütfen yöneticinize başvurun."
   }
 }

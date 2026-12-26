@@ -10,7 +10,7 @@ import { sessionCacheKey } from '../auth/session.ts';
 import type { AuthKeyValueCache, AuthStore } from '../auth/store.ts';
 import { isCloudError } from '../contracts/errors.ts';
 import type { AppConfig } from '../infra/config.ts';
-import { gatewayCallContextFromAuth, type PlatformModelGateway } from '../services/model-gateway.ts';
+import type { PlatformModelGateway } from '../services/model-gateway.ts';
 import { modelCatalogCacheKey } from '../services/opendesign-adapter.ts';
 
 export interface AccountRoutesDeps {
@@ -34,17 +34,17 @@ export function createAccountRoutes(deps: AccountRoutesDeps): Hono<AuthEnv> {
   app.get('/summary', async (c) => {
     try {
       const auth = getAuthContext(c);
-      const refresh = c.req.query('refresh') === 'true';
-      const gatewayCtx = gatewayCallContextFromAuth(auth, { signal: c.req.raw.signal });
-      const [user, activeWorkspace, workspaces, billing, availableModels] = await Promise.all([
+      const [user, activeWorkspace, workspaces] = await Promise.all([
         deps.authStore.findUserById(auth.userId),
         deps.authStore.findWorkspaceById(auth.workspaceId),
         deps.authStore.listUserWorkspaces(auth.userId),
-        deps.gateway.getBillingSummary
-          ? deps.gateway.getBillingSummary(gatewayCtx, { refresh, includeQuota: true })
-          : Promise.resolve(null),
-        deps.gateway.listMediaModels(gatewayCtx, { refresh }).catch(() => null),
       ]);
+      // Local placeholder until the self-hosted billing ledger (S4) replaces it.
+      const billing = {
+        plan: 'self-hosted',
+        mediaEntitlement: 'included' as const,
+        hasBalance: true,
+      };
 
       return c.json({
         authenticated: true,
@@ -58,7 +58,7 @@ export function createAccountRoutes(deps: AccountRoutesDeps): Hono<AuthEnv> {
           email: user?.email ?? auth.email ?? null,
           displayName: user?.displayName ?? auth.displayName ?? 'User',
           avatarUrl: user?.avatarUrl ?? null,
-          planTier: billing?.plan ?? user?.planTier ?? null,
+          planTier: billing.plan,
         },
         activeWorkspace: activeWorkspace
           ? {
@@ -76,16 +76,10 @@ export function createAccountRoutes(deps: AccountRoutesDeps): Hono<AuthEnv> {
               externalWorkspaceId: auth.externalWorkspaceId ?? null,
             },
         workspaces,
-        billing: billing ?? {
-          plan: 'cloud',
-          mediaEntitlement: 'unknown',
-          unavailable: true,
-        },
-        ...(billing?.errorStatus ? { billingError: { status: billing.errorStatus } } : {}),
+        billing,
         modelGateway: {
           provider: deps.gateway.providerId,
           mode: deps.gateway.mode,
-          ...(availableModels !== null ? { availableModelCount: availableModels.length } : {}),
         },
       });
     } catch (error) {

@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { onboardingTemplateIds } from '../shared/onboarding-templates.ts';
+import { publicCmsOrigin } from '../shared/repository-media.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = path.join(root, 'mcp-ui/template-recommendations/project-previews');
@@ -36,7 +37,7 @@ async function render(id) {
     // Optional font hydration only, with the catalog's content hash. No video
     // or audio URL is fetched, and the checked-in source remains untouched.
     if (sha256(bytes) !== file.sha256 && file.mimeType.startsWith('font/') && process.argv.includes('--hydrate-fonts')) {
-      assert.equal(file.url, 'https://r.open-design.ai/files/' + file.sha256);
+      assert.equal(file.url, publicCmsOrigin + '/files/' + file.sha256);
       const response = await fetch(file.url);
       assert(response.ok, 'Font download failed: ' + file.path);
       bytes = Buffer.from(await response.arrayBuffer());

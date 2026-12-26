@@ -4,6 +4,7 @@ import type { WorkspaceDefaultModels } from '../db/schema/auth.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { MockModelGateway, type MockModelGatewayOptions } from './mock-model-adapter.ts';
 import { OpenDesignModelGateway, type OpenDesignGatewayOptions } from './opendesign-adapter.ts';
+import { OwnModelGateway, type OwnModelGatewayOptions } from './own-model-gateway.ts';
 
 export interface GatewayCallContext {
   readonly workspaceId: string;
@@ -111,8 +112,8 @@ export interface TranscriptSegment {
 }
 
 export interface PlatformModelGateway {
-  readonly providerId: 'opendesign';
-  readonly mode: 'opendesign' | 'mock';
+  readonly providerId: 'opendesign' | 'own';
+  readonly mode: 'opendesign' | 'mock' | 'own';
   listMediaModels(ctx: GatewayCallContext, options?: { refresh?: boolean }): Promise<Model[]>;
   listLinkModels?(ctx: GatewayCallContext): Promise<LinkModelEntry[]>;
   uploadReference(
@@ -149,37 +150,37 @@ export interface PlatformModelGateway {
 
 export const GATEWAY_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   unauthorized:
-    'OpenDesign platform credentials were rejected. Contact your workspace administrator.',
+    'Model gateway credentials were rejected. Check the deployment provider configuration.',
   forbidden_api_key:
-    'The OpenDesign platform API key is suspended or forbidden. Contact support@open-design.ai.',
+    'The configured model provider key is suspended or forbidden. Contact your deployment administrator.',
   tier_model_not_entitled:
-    'Your OpenDesign plan does not include this model. Choose another model or upgrade your plan.',
+    'The current plan does not include this model. Choose another model or upgrade your plan.',
   tier_request_kind_not_entitled:
-    'Your OpenDesign plan does not include this model. Choose another model or upgrade your plan.',
+    'The current plan does not include this model. Choose another model or upgrade your plan.',
   model_access_denied:
-    'Your OpenDesign plan does not include this model. Choose another model or upgrade your plan.',
+    'The current plan does not include this model. Choose another model or upgrade your plan.',
   insufficient_balance:
-    'Your OpenDesign balance is too low for this request. Top up in OpenDesign Console, then try again.',
+    'The current balance is too low for this request. Top up, then try again.',
   tier_limit_exceeded:
-    'OpenDesign media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
+    'Media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
   rate_limited:
-    'OpenDesign media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
+    'Media rate or concurrency limit reached. Wait for running tasks to finish, then try again.',
   invalid_request:
-    'OpenDesign rejected this request for the selected model. Choose another model or adjust parameters.',
+    'The request was rejected for the selected model. Choose another model or adjust parameters.',
   asset_too_large:
-    'The reference image exceeds the OpenDesign upload size limit.',
+    'The reference image exceeds the upload size limit.',
   unsupported_media_type:
-    'OpenDesign does not accept this reference media format.',
+    'This reference media format is not supported.',
   request_state_unknown:
-    'OpenDesign could not confirm whether this request ran, so it was not resubmitted. Inspect the original task before retrying.',
+    'The provider could not confirm whether this request ran, so it was not resubmitted. Inspect the original task before retrying.',
   media_execution_unknown:
-    'OpenDesign could not confirm whether this request ran, so it was not resubmitted. Inspect the original task before retrying.',
+    'The provider could not confirm whether this request ran, so it was not resubmitted. Inspect the original task before retrying.',
   audio_outcome_unknown:
-    'OpenDesign could not confirm whether this audio was generated. The original task has ended and cannot be checked again. Generate again to create a new request.',
+    'The provider could not confirm whether this audio was generated. The original task has ended and cannot be checked again. Generate again to create a new request.',
   provider_error:
     'The model provider could not complete this request. Try again later or choose another model.',
   asr_provider_unconfigured:
-    'Cloud ASR transcription is not configured (OPENDESIGN_ASR_URL is unset). Manual captions and SRT/VTT import remain available.',
+    'ASR transcription is not configured (OPENDESIGN_ASR_URL is unset). Manual captions and SRT/VTT import remain available.',
 };
 
 export const OUTCOME_UNKNOWN_CODES: ReadonlySet<string> = new Set([
@@ -244,29 +245,39 @@ export function buildGatewayPollError(input: {
 export interface CreateGatewayOptions {
   opendesign?: Partial<OpenDesignGatewayOptions>;
   mock?: MockModelGatewayOptions;
+  own?: OwnModelGatewayOptions;
 }
 
 export function createPlatformModelGateway(
   config: Pick<
     AppConfig,
     | 'MODEL_GATEWAY_MODE'
-    | 'OPENDESIGN_API_URL'
     | 'OPENDESIGN_LINK_URL'
     | 'OPENDESIGN_S2S_API_KEY'
     | 'OPENDESIGN_ASR_URL'
     | 'OPENDESIGN_BILLING_SYNC_ENABLED'
   > &
-    Partial<Pick<AppConfig, 'OPENDESIGN_INTERNAL_API_TOKEN'>>,
+    Partial<Pick<AppConfig, 'OPENDESIGN_API_URL' | 'OPENDESIGN_INTERNAL_API_TOKEN' | 'OPENDESIGN_LEGACY_ENABLED'>>,
   options: CreateGatewayOptions = {},
 ): PlatformModelGateway {
+  if (config.MODEL_GATEWAY_MODE === 'own') {
+    return new OwnModelGateway(options.own);
+  }
   if (config.MODEL_GATEWAY_MODE === 'mock') {
     return new MockModelGateway(options.mock);
   }
-  const internalToken = config.OPENDESIGN_INTERNAL_API_TOKEN ?? config.OPENDESIGN_S2S_API_KEY;
-  if (!internalToken) {
+  if (!config.OPENDESIGN_LEGACY_ENABLED) {
     throw new GatewayError(
       'unauthorized',
-      'MODEL_GATEWAY_MODE=opendesign requires OPENDESIGN_INTERNAL_API_TOKEN (or OPENDESIGN_S2S_API_KEY)',
+      'MODEL_GATEWAY_MODE=opendesign is a legacy path; set OPENDESIGN_LEGACY_ENABLED=true or use MODEL_GATEWAY_MODE=own',
+      { status: 500 },
+    );
+  }
+  const internalToken = config.OPENDESIGN_INTERNAL_API_TOKEN ?? config.OPENDESIGN_S2S_API_KEY;
+  if (!internalToken || !config.OPENDESIGN_API_URL || !config.OPENDESIGN_LINK_URL) {
+    throw new GatewayError(
+      'unauthorized',
+      'MODEL_GATEWAY_MODE=opendesign requires OPENDESIGN_API_URL, OPENDESIGN_LINK_URL and OPENDESIGN_INTERNAL_API_TOKEN (or OPENDESIGN_S2S_API_KEY)',
       { status: 500 },
     );
   }
@@ -281,10 +292,17 @@ export function createPlatformModelGateway(
   });
 }
 
+export interface GatewayStatusProvider {
+  readonly id: string;
+  readonly label: string;
+  readonly reason?: string;
+}
+
 export function buildGatewayStatus(
   models: readonly Model[],
   defaultModels: WorkspaceDefaultModels,
   billing?: GatewayBillingSummary | null,
+  provider: GatewayStatusProvider = { id: 'opendesign', label: 'Model gateway' },
 ): GatewayStatus {
   const modalities: readonly Modality[] = ['image', 'video', 'audio'];
   const capabilities = modalities.map((modality) => {
@@ -308,17 +326,18 @@ export function buildGatewayStatus(
   }
 
   const reason =
-    models.length > 0
-      ? 'Unified OpenDesign platform gateway'
+    provider.reason ??
+    (models.length > 0
+      ? 'Model gateway available'
       : billing?.mediaEntitlement === 'not-included'
-        ? 'Your current OpenDesign plan does not include multimodal media models. Upgrade to Plus or higher.'
-        : 'No media models are currently available for this OpenDesign workspace. Upgrade your plan or sync models.';
+        ? 'The current plan does not include multimodal media models.'
+        : 'No media models are currently available. Check provider configuration or sync models.');
 
   return {
     providers: [
       {
-        id: 'opendesign',
-        label: 'OpenDesign',
+        id: provider.id,
+        label: provider.label,
         enabled: true,
         configured: true,
         available: models.length > 0,

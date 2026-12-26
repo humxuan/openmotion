@@ -18,8 +18,10 @@ async function loadPrismMotionTemplates(environment: PrismEnvironment, fetchImpl
 const resourceId = '1500c9af-186b-457f-b74d-a58113f657d8';
 const publicationId = '121e747a-bb51-48d6-a44b-56ea20d07c98';
 const sha = 'a'.repeat(64);
-const url = 'https://r.open-design.ai/files/' + sha;
-const guide = 'https://r.open-design.ai/files/' + 'b'.repeat(64);
+import { publicCmsOrigin } from '../../shared/repository-media.ts';
+const CMS_FILES_BASE = `${publicCmsOrigin}/files/`;
+const url = CMS_FILES_BASE + sha;
+const guide = CMS_FILES_BASE + 'b'.repeat(64);
 function template(id: string, title: string) {
   return {
     templateId: id, sortOrder: 2, original: { templateName: title, author: 'Motion' }, brand: 'OpenMotion',
@@ -99,7 +101,7 @@ test('rejects reserved or duplicated template IDs and conflicting, incomplete, o
     d => { d.content['zh-CN'].templates[0].files.push(d.content['zh-CN'].templates[0].files[0]); },
     d => { d.content['zh-CN'].templates[0].files[0].path = '../index.html'; },
     d => { d.content['zh-CN'].templates[0].files.push({ path: 'dist/gsap.min.js', sha256: sha, bytes: 23, url }); },
-    d => { d.content['zh-CN'].templates[0].files[0].url = url.replace('open-design.ai','other.test'); },
+    d => { d.content['zh-CN'].templates[0].files[0].url = url.replace(new URL(publicCmsOrigin).host, 'other.test'); },
     d => { d.content['zh-CN'].templates[0].files[0].url = guide; },
     d => { d.content['zh-CN'].templates[0].files[0].bytes = 60 * 1024 * 1024; },
     d => { d.content['zh-CN'].templates[0].indexUrl = guide; },
@@ -296,7 +298,7 @@ test('a failed initial read can be retried and caches never cross their deployme
   assert.equal(devResult[0].catalogVersion, 'prism:dev:' + publicationId);
   assert.equal(prodResult[0].catalogVersion, 'prism:prod:' + publicationId);
   assert(dev.requests.every(url => new URL(url).hostname === 'cms-test.example'));
-  assert(prod.requests.every(url => new URL(url).hostname === 'r.open-design.ai'));
+  assert(prod.requests.every(url => new URL(url).hostname === new URL(publicCmsOrigin).hostname));
 });
 
 test('requires an explicit HTTPS origin in the test environment', () => {

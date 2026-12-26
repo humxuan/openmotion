@@ -6,6 +6,10 @@ import studioEditingVideo from './mcp-gallery/studio-editing.mp4';
 import templateBriefPoster from './mcp-gallery/template-brief.jpg';
 import templateBriefVideo from './mcp-gallery/template-brief.mp4';
 import { motionSkills } from './skillCatalog';
+import { saasCmsOrigin } from '../saas/flags';
+
+/** Showcase posters resolve from the deployment's own CMS origin (meta injected by the API). */
+const showcaseCmsFile = (sha256: string): string => `${saasCmsOrigin()}/files/${sha256}`;
 
 export function localizedMcpExample<T extends Record<string, string>>(
   copy: T,
@@ -88,44 +92,44 @@ const TEMPLATE_MEDIA = {
   figmaMotion: {
     id: 'motion-e6ac921a-f56f-4170-a2be-938cec5d028b',
     title: 'Config 2026 · Figma Motion',
-    cover: 'https://r.open-design.ai/files/0ec5ba7c6a646778e5f74f162e92ab88322eae0db8a3716cc5a6799a494d4df4',
-    preview: 'https://r.open-design.ai/files/d4b2bd6881774c3ac7b836cc4ec7ba178eecd63c9f1d9a184521b473992e8616',
+    cover: showcaseCmsFile('0ec5ba7c6a646778e5f74f162e92ab88322eae0db8a3716cc5a6799a494d4df4'),
+    preview: showcaseCmsFile('d4b2bd6881774c3ac7b836cc4ec7ba178eecd63c9f1d9a184521b473992e8616'),
   },
   aesthetics: {
     id: 'motion-46f34492-8ba1-4ba5-ac6e-4b4a13c80373',
     title: 'Aesthetics',
-    cover: 'https://r.open-design.ai/files/7b1792797ce5d80635ecf6f76b5bd87c502bf01a338d46005484c3bb9aaba229',
-    preview: 'https://r.open-design.ai/files/4809294d3cc0fe08f51909002ccf415d64d1334609088bd67d5dcac52851e1b7',
+    cover: showcaseCmsFile('7b1792797ce5d80635ecf6f76b5bd87c502bf01a338d46005484c3bb9aaba229'),
+    preview: showcaseCmsFile('4809294d3cc0fe08f51909002ccf415d64d1334609088bd67d5dcac52851e1b7'),
   },
   framer3: {
     id: 'motion-5805e419-651f-45b7-90be-302c93f79b21',
     title: 'Framer 3.0',
-    cover: 'https://r.open-design.ai/files/7db8691e31ddc65e9e5475f170fd4e006cdca967682ff7e42ce95b74c40f071d',
-    preview: 'https://r.open-design.ai/files/ba8da3f154c37fb36463089b4644efa497e9a22ed90f3d656399942dea4b9c53',
+    cover: showcaseCmsFile('7db8691e31ddc65e9e5475f170fd4e006cdca967682ff7e42ce95b74c40f071d'),
+    preview: showcaseCmsFile('ba8da3f154c37fb36463089b4644efa497e9a22ed90f3d656399942dea4b9c53'),
   },
   harvey: {
     id: 'motion-4cab572a-4d2a-4058-8a06-84cf3fda0df0',
     title: 'Harvey II',
-    cover: 'https://r.open-design.ai/files/23231f47e0177329b0152659525c9bcb3099ddefd11438156fa5f00847a15a4f',
-    preview: 'https://r.open-design.ai/files/45576b4354fd8dba80ddb104981486033fc63cc07fa7785400517e85394d6483',
+    cover: showcaseCmsFile('23231f47e0177329b0152659525c9bcb3099ddefd11438156fa5f00847a15a4f'),
+    preview: showcaseCmsFile('45576b4354fd8dba80ddb104981486033fc63cc07fa7785400517e85394d6483'),
   },
   noCode: {
     id: 'motion-b31d078a-4e5e-461e-8b43-3101ee0a2f93',
     title: 'A New Era of No-Code',
-    cover: 'https://r.open-design.ai/files/8204962a0db13d83cdb66f20df40b4ee61a8cdd283de7dec57b0f2abee574b88',
-    preview: 'https://r.open-design.ai/files/91203186458d57604f8cdab7d3d1c89a94286a6e5e7c487833a6436b3044ded5',
+    cover: showcaseCmsFile('8204962a0db13d83cdb66f20df40b4ee61a8cdd283de7dec57b0f2abee574b88'),
+    preview: showcaseCmsFile('91203186458d57604f8cdab7d3d1c89a94286a6e5e7c487833a6436b3044ded5'),
   },
   universe: {
     id: 'motion-343ccb64-5c8e-4101-b65e-463aec3a7c35',
     title: 'Universe 2023',
-    cover: 'https://r.open-design.ai/files/220884d84985843a819a8d7cae22592302297d53c1d3bc887c835079e5b0d0e1',
-    preview: 'https://r.open-design.ai/files/5c4806b28d5c8cc81b1bd85599fecf12880a513343a37adf23672c0a93e43f06',
+    cover: showcaseCmsFile('220884d84985843a819a8d7cae22592302297d53c1d3bc887c835079e5b0d0e1'),
+    preview: showcaseCmsFile('5c4806b28d5c8cc81b1bd85599fecf12880a513343a37adf23672c0a93e43f06'),
   },
   creativeCloud: {
     id: 'motion-e62d4e85-ccf4-4e3e-8388-ae70143cb3dc',
     title: 'Creative Cloud',
-    cover: 'https://r.open-design.ai/files/7cf07198ff160c188ee738515c412f6ab2da13333168ec3aed2ec09170f4a797',
-    preview: 'https://r.open-design.ai/files/e8d62e79d54c2c12b002b0556fa67380064055e76faa16b6966eb9877a3b1c4b',
+    cover: showcaseCmsFile('7cf07198ff160c188ee738515c412f6ab2da13333168ec3aed2ec09170f4a797'),
+    preview: showcaseCmsFile('e8d62e79d54c2c12b002b0556fa67380064055e76faa16b6966eb9877a3b1c4b'),
   },
 } as const;
 

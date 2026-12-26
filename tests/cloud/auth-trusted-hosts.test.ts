@@ -39,6 +39,7 @@ function config(overrides: Record<string, string | undefined> = {}) {
     DATABASE_URL: 'postgres://localhost/test',
     REDIS_URL: 'redis://localhost',
     MODEL_GATEWAY_MODE: 'mock',
+    AMR_ENABLED: 'true',
     APP_PUBLIC_ORIGIN: primary,
     OIDC_ISSUER: issuer,
     OIDC_CLIENT_ID: primaryClient,

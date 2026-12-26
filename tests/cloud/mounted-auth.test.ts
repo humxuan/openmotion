@@ -33,6 +33,7 @@ it('preserves standalone cookie names and paths, explicit callbacks and default 
 function mountedAuth() {
   const base = '/motion/_svc';
   const config = makeVelaConfig({
+    AMR_ENABLED: 'true',
     MOTION_PUBLIC_BASE_PATH: 'motion/_svc/',
     AUTH_COOKIE_PREFIX: 'omm_',
     OIDC_CALLBACK_URL: 'https://motion.example.test/auth/callback',
@@ -353,7 +354,7 @@ it('uses the navigation mount for transaction cookies when only a base is config
 
 it('requires Origin for mounted desktop exchanges and preserves standalone native requests', async () => {
   for (const base of ['', '/motion/_svc']) {
-    const config = makeConfig({ MOTION_PUBLIC_BASE_PATH: base });
+    const config = makeConfig({ AMR_ENABLED: 'true', MOTION_PUBLIC_BASE_PATH: base });
     const app = createAuthRoutes({ config, store: new InMemoryAuthStore() });
     const exchange = (headers: Record<string, string>) =>
       app.request('/auth/desktop/exchange', {

@@ -12,7 +12,7 @@ import {
   gatewayCallContextFromAuth,
   type PlatformModelGateway,
 } from '../services/model-gateway.ts';
-import { buildOpenDesignPreviewModels } from '../../shared/opendesign-preview-catalog.ts';
+import { findLocalProviderReference } from '../providers/registry.ts';
 
 const VALID_DEFAULT_MODEL_REGEX = /^(?:opendesign:)?[a-zA-Z0-9][a-zA-Z0-9._/-]{0,179}$/;
 
@@ -29,6 +29,7 @@ export interface ModelRoutesDeps {
   authStore: AuthStore;
   mediaJobs?: MediaJobPort;
   consoleUrl?: string;
+  siteName?: string;
 }
 
 function handleRouteError(c: { json: (body: unknown, status?: 400 | 401 | 402 | 403 | 404 | 409 | 429 | 500 | 501 | 502 | 503) => Response }, error: unknown): Response {
@@ -57,6 +58,18 @@ function handleRouteError(c: { json: (body: unknown, status?: 400 | 401 | 402 | 
  */
 export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
   const app = new Hono<AuthEnv>();
+  const localOwnStatus = deps.gateway.providerId === 'own';
+  // S1 own mode is backed by the deterministic mock provider, whose models keep the
+  // existing provider namespace so Studio pickers and availability checks line up.
+  const statusProvider = localOwnStatus
+    ? {
+        id: 'opendesign',
+        label: deps.siteName?.trim() || 'Self-hosted gateway',
+        reason: deps.gateway.mode === 'own'
+          ? 'Self-hosted model gateway'
+          : 'Self-hosted model gateway (mock provider)',
+      }
+    : undefined;
 
   const loadWorkspaceDefaults = async (workspaceId: string): Promise<WorkspaceDefaultModels> => {
     const ws = await deps.authStore.findWorkspaceById(workspaceId);
@@ -124,8 +137,7 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
     try {
       const auth = getOptionalAuth(c);
       if (!auth) {
-        const liveModels = await loadPublicModels(c.req.raw.signal);
-        const models = liveModels.length > 0 ? liveModels : buildOpenDesignPreviewModels();
+        const models = await loadPublicModels(c.req.raw.signal);
         return c.json({
           provider: deps.gateway.providerId,
           mode: deps.gateway.mode,
@@ -136,26 +148,10 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
       assertScope(auth, 'assets:read');
       const refresh = c.req.query('refresh') === 'true';
       const ctx = gatewayCallContextFromAuth(auth, { signal: c.req.raw.signal });
-      const [liveModels, defaults, billing] = await Promise.all([
+      const [models, defaults] = await Promise.all([
         deps.gateway.listMediaModels(ctx, { refresh }),
         loadWorkspaceDefaults(auth.workspaceId),
-        deps.gateway.mode === 'opendesign' && deps.gateway.getBillingSummary
-          ? deps.gateway.getBillingSummary(ctx, { refresh }).catch(() => null)
-          : Promise.resolve(null),
       ]);
-      let models = liveModels;
-      if (billing) {
-        const plan = billing.plan?.trim().toLowerCase();
-        const isNonEntitled =
-          billing.mediaEntitlement === 'not-included' || plan === 'free' || plan === 'go';
-        if (isNonEntitled) {
-          const liveIds = new Set(liveModels.map((m) => m.id));
-          models = [
-            ...liveModels,
-            ...buildOpenDesignPreviewModels().filter((m) => !liveIds.has(m.id)),
-          ];
-        }
-      }
       return c.json({
         provider: deps.gateway.providerId,
         mode: deps.gateway.mode,
@@ -173,7 +169,7 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
       if (!auth) {
         const models = await loadPublicModels(c.req.raw.signal);
         return c.json({
-          ...buildGatewayStatus(models, {}, null),
+          ...buildGatewayStatus(models, {}, null, statusProvider),
           ...(deps.consoleUrl ? { consoleUrl: deps.consoleUrl } : {}),
         });
       }
@@ -196,8 +192,11 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
             ...(billing.unavailable ? { unavailable: true } : {}),
           }
         : null;
+      const statusBilling = localOwnStatus
+        ? { plan: 'self-hosted', mediaEntitlement: 'included' as const, hasBalance: true }
+        : redactedBilling;
       return c.json({
-        ...buildGatewayStatus(models, defaults, redactedBilling),
+        ...buildGatewayStatus(models, defaults, statusBilling, statusProvider),
         ...(deps.consoleUrl ? { consoleUrl: deps.consoleUrl } : {}),
       });
     } catch (error) {
@@ -258,22 +257,18 @@ export function createModelRoutes(deps: ModelRoutesDeps): Hono<AuthEnv> {
       const auth = getAuthContext(c);
       assertScope(auth, 'assets:read');
       const provider = c.req.param('provider');
-      if (provider !== 'opendesign') {
+      const reference = findLocalProviderReference(provider);
+      if (!reference) {
         throw new CloudError(
           'NOT_FOUND',
-          `Provider '${provider}' is not enabled in cloud deployment. Only the unified 'opendesign' platform gateway is active.`,
+          `Provider '${provider}' is not registered in this deployment.`,
           { status: 404 },
         );
       }
-      const guideUrl = new URL(
-        '../../skills/openmotion-media/references/providers/opendesign.md',
-        import.meta.url,
-      );
-      const content = await readFile(guideUrl, 'utf8');
       return c.json({
-        provider: 'opendesign',
-        uri: 'openmotion://workflow/media/opendesign',
-        content,
+        provider: reference.id,
+        uri: reference.uri,
+        content: reference.content,
       });
     } catch (error) {
       return handleRouteError(c, error);

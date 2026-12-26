@@ -762,11 +762,14 @@ describe('Hono Routes: /motion-api/models/* & /motion-api/account/*', () => {
     });
     assert.equal(summaryRes.status, 200);
     const summaryBody = (await summaryRes.json()) as {
-      billing: { unavailable?: boolean };
+      billing: { plan: string; mediaEntitlement: string; unavailable?: boolean };
       modelGateway: { provider: string; mode: string; availableModelCount?: number };
     };
-    assert.equal(summaryBody.billing.unavailable, true);
-    assert.equal(summaryBody.modelGateway.availableModelCount, 0);
+    // Self-hosted summary reports the local placeholder subscription instead of upstream billing.
+    assert.equal(summaryBody.billing.plan, 'self-hosted');
+    assert.equal(summaryBody.billing.mediaEntitlement, 'included');
+    assert.equal(summaryBody.billing.unavailable, undefined);
+    assert.equal(summaryBody.modelGateway.availableModelCount, undefined);
 
     // When billing is unavailable (not confirmed Free/Go), /models/catalog preserves the honest empty list.
     const unavailableCatalogRes = await app.request('/motion-api/models/catalog', {
@@ -777,72 +780,34 @@ describe('Hono Routes: /motion-api/models/* & /motion-api/account/*', () => {
     assert.equal(unavailableCatalogBody.models.length, 0);
   });
 
-  it('serves built-in preview models on /models/catalog only for non-entitled workspaces and keeps IDs/caps aligned with shared tables', async () => {
-    const { openDesignModels, openDesignImageReferenceCap } = await import('../../shared/opendesign-models.ts');
-    const { modelReferenceLimit } = await import('../../shared/gateway.ts');
-    type SharedModel = import('../../shared/gateway.ts').Model;
+  it('returns only live gateway models on /models/catalog without cloud preview injection', async () => {
     const config = makeGatewayConfig({ OPENDESIGN_CONSOLE_URL: 'https://console.example.test' });
     const authStore = new InMemoryAuthStore();
-    const freeWs = authStore.seedWorkspace({ role: 'owner', name: 'Free Workspace' });
-    const plusWs = authStore.seedWorkspace({ role: 'owner', name: 'Plus Workspace' });
-    const freeSession = await createBrowserSession(authStore, { userId: freeWs.user.id, workspaceId: freeWs.workspace.id });
-    const plusSession = await createBrowserSession(authStore, { userId: plusWs.user.id, workspaceId: plusWs.workspace.id });
+    const ws = authStore.seedWorkspace({ role: 'owner', name: 'Self-hosted Workspace' });
+    const session = await createBrowserSession(authStore, { userId: ws.user.id, workspaceId: ws.workspace.id });
 
-    const makeEmptyGateway = (plan: string, mediaEntitlement: 'included' | 'not-included') => {
-      const base = new OpenDesignModelGateway({
-        apiUrl: 'https://amr-api.open-design.ai',
-        linkUrl: 'https://amr-link.open-design.ai',
-        internalToken: 'test-token',
-        billingSyncEnabled: false,
-        fetcher: async () =>
-          new Response(JSON.stringify({ models: [] }), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-      });
-      base.getBillingSummary = async () => ({
-        plan,
-        mediaEntitlement,
-        hasBalance: mediaEntitlement === 'included',
-      });
-      return base;
-    };
-
-    const freeApp = new Hono<AuthEnv>();
-    freeApp.use('/motion-api/*', createAuthMiddleware({ config, store: authStore }));
-    freeApp.route('/motion-api/models', createModelRoutes({ gateway: makeEmptyGateway('free', 'not-included'), authStore }));
-
-    const freeCatalogRes = await freeApp.request('/motion-api/models/catalog', {
-      headers: { Cookie: `${SESSION_COOKIE_NAME}=${freeSession.token}` },
+    const gateway = new OpenDesignModelGateway({
+      apiUrl: 'https://amr-api.open-design.ai',
+      linkUrl: 'https://amr-link.open-design.ai',
+      internalToken: 'test-token',
+      billingSyncEnabled: false,
+      fetcher: async () =>
+        new Response(JSON.stringify({ models: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
     });
-    assert.equal(freeCatalogRes.status, 200);
-    const freeCatalogBody = (await freeCatalogRes.json()) as { models: SharedModel[] };
-    assert.deepEqual(
-      freeCatalogBody.models.map((m) => m.modelId),
-      openDesignModels.map((m) => m.modelId),
-    );
-    assert.ok(freeCatalogBody.models.every((m) => m.source === 'builtin'));
-    for (const model of freeCatalogBody.models) {
-      const expectedCap = openDesignImageReferenceCap(model.modelId);
-      if (expectedCap !== undefined) {
-        assert.equal(modelReferenceLimit(model), expectedCap);
-      }
-      if (model.modality === 'video') {
-        assert.ok(Array.isArray(model.nativeOptions?.ratios));
-        assert.ok(model.generationOptions?.fields.some((f) => f.key === 'ratio'));
-      }
-    }
 
-    const plusApp = new Hono<AuthEnv>();
-    plusApp.use('/motion-api/*', createAuthMiddleware({ config, store: authStore }));
-    plusApp.route('/motion-api/models', createModelRoutes({ gateway: makeEmptyGateway('plus', 'included'), authStore }));
+    const app = new Hono<AuthEnv>();
+    app.use('/motion-api/*', createAuthMiddleware({ config, store: authStore }));
+    app.route('/motion-api/models', createModelRoutes({ gateway, authStore }));
 
-    const plusCatalogRes = await plusApp.request('/motion-api/models/catalog', {
-      headers: { Cookie: `${SESSION_COOKIE_NAME}=${plusSession.token}` },
+    const catalogRes = await app.request('/motion-api/models/catalog', {
+      headers: { Cookie: `${SESSION_COOKIE_NAME}=${session.token}` },
     });
-    assert.equal(plusCatalogRes.status, 200);
-    const plusCatalogBody = (await plusCatalogRes.json()) as { models: unknown[] };
-    assert.equal(plusCatalogBody.models.length, 0);
+    assert.equal(catalogRes.status, 200);
+    const catalogBody = (await catalogRes.json()) as { models: unknown[] };
+    assert.deepEqual(catalogBody.models, []);
   });
 
   it('skips billing snapshot by default, fetches Design Plan quota only when includeQuota is true, and degrades cleanly on snapshot failure or timeout', async () => {
@@ -1314,14 +1279,10 @@ describe('Hono Routes: /motion-api/models/* & /motion-api/account/*', () => {
     assert.deepEqual(statusBody.providers[0].entitledModelIds, ['opendesign:magi-2']);
 
     const liveMagi = catalogBody.models.find((m) => m.id === 'opendesign:magi-2');
-    const previewSeedance = catalogBody.models.find((m) => m.id === 'opendesign:doubao-seedance-2-5-260628');
-    const previewImage = catalogBody.models.find((m) => m.modality === 'image');
     assert.ok(liveMagi && liveMagi.source === 'live');
-    assert.ok(previewSeedance && previewSeedance.source === 'builtin');
-    assert.ok(previewImage && previewImage.source === 'builtin');
-
+    // Self-hosted deployments never inject cloud preview models into the catalog.
+    assert.equal(catalogBody.models.length, 1);
+    assert.equal(catalogBody.models.some((m) => m.source === 'builtin'), false);
     assert.equal(isModelRunnableOnProvider(liveMagi, statusBody.providers), true);
-    assert.equal(isModelRunnableOnProvider(previewSeedance, statusBody.providers), false);
-    assert.equal(isModelRunnableOnProvider(previewImage, statusBody.providers), false);
   });
 });

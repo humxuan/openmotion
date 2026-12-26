@@ -30,6 +30,7 @@ test('SaaS flags default off and merge into the application config', () => {
     billing: false,
     payments: false,
     agent: false,
+    promos: false,
   });
   const defaults = parseSaasConfig({});
   assert.deepEqual(defaults, {
@@ -38,9 +39,12 @@ test('SaaS flags default off and merge into the application config', () => {
     SAAS_BILLING_ENABLED: false,
     SAAS_PAYMENTS_ENABLED: false,
     SAAS_AGENT_ENABLED: false,
+    SAAS_PROMOS_ENABLED: false,
   });
   assert.equal(defaults.SITE_NAME, undefined);
   assert.equal(defaults.SITE_ORIGIN, undefined);
+  assert.equal(defaults.SITE_SUPPORT_EMAIL, undefined);
+  assert.equal(defaults.MEDIA_PUBLIC_ORIGIN, undefined);
 
   const config = parseConfig(baseDevEnv());
   assert.equal(config.AMR_ENABLED, false);
@@ -48,6 +52,7 @@ test('SaaS flags default off and merge into the application config', () => {
   assert.equal(config.SAAS_BILLING_ENABLED, false);
   assert.equal(config.SAAS_PAYMENTS_ENABLED, false);
   assert.equal(config.SAAS_AGENT_ENABLED, false);
+  assert.equal(config.SAAS_PROMOS_ENABLED, false);
   assert.equal(config.SITE_NAME, undefined);
   assert.equal(config.SITE_ORIGIN, undefined);
 });
@@ -75,6 +80,7 @@ test('SaaS env accepts explicit opt-in values and rejects invalid input', () => 
     billing: true,
     payments: false,
     agent: false,
+    promos: false,
   });
 
   assert.throws(() => parseSaasConfig({ AMR_ENABLED: 'maybe' }), /INVALID_CONFIG \(saas\): AMR_ENABLED/);
@@ -93,6 +99,7 @@ test('getSaasFlags reads switches from the cached application config', () => {
       billing: false,
       payments: false,
       agent: true,
+      promos: false,
     });
   } finally {
     for (const key of Object.keys(process.env)) {

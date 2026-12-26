@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { isDesktopApp } from '../utils/platformHost';
+import { saasPromosEnabled } from '../saas/flags';
 import { deriveOpenDesignPricingOrigin } from '../../../shared/opendesign-urls';
 import { resolveDefaultPricingOrigin } from './accountOffer';
 import { appendWebAttributionParams, getWebAttribution } from './webAttribution';
@@ -22,7 +23,7 @@ export const BLACK_FRIDAY_CAMPAIGN = 'black_friday_2026';
 export const BLACK_FRIDAY_STARTS_AT = Date.parse('2026-11-21T18:00:00+08:00');
 export const BLACK_FRIDAY_ENDS_AT = Date.parse('2027-01-02T00:00:00+08:00');
 export function blackFridayActive(now = Date.now()) {
-  return now >= BLACK_FRIDAY_STARTS_AT && now < BLACK_FRIDAY_ENDS_AT;
+  return saasPromosEnabled() && now >= BLACK_FRIDAY_STARTS_AT && now < BLACK_FRIDAY_ENDS_AT;
 }
 
 /**

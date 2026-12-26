@@ -617,7 +617,8 @@ describe('AMR Identity Lookup, 60s Multi-Workspace Cache, Ban/503 Handling, DCR 
     }
 
     assert.equal(isVerifiedOAuthRedirectUri('https://chatgpt.com/connector_platform_oauth_redirect'), true);
-    assert.equal(isVerifiedOAuthRedirectUri('https://app.open-design.ai/oauth/callback'), true);
+    assert.equal(isVerifiedOAuthRedirectUri('https://cursor.com/oauth/callback'), true);
+    assert.equal(isVerifiedOAuthRedirectUri('https://app.open-design.ai/oauth/callback'), false);
     assert.equal(isVerifiedOAuthRedirectUri('https://www.doubao.com/oauth/callback'), false);
     assert.equal(isVerifiedOAuthRedirectUri('HTTPS://ChatGPT.com./connector_platform_oauth_redirect'), true);
     assert.equal(isVerifiedOAuthRedirectUri('https://claude.ai.evil.example/cb'), false);

@@ -32,6 +32,7 @@ import { ClaudeStories, ExploreHighlights, ModelCollection } from './ExploreStor
 import { gptImageStory, seedanceStory } from './exploreModelStories';
 import { featuredSceneIds } from './ExploreSpotlight';
 import { ExploreBlackFridaySpotlight } from './ExploreBlackFridaySpotlight';
+import { saasPromosEnabled } from '../saas/flags';
 import { type ExploreCampaign } from './campaignAttribution';
 import { SkillMedia } from './SkillMedia';
 import { ExploreShelf } from './ExploreShelf';
@@ -254,19 +255,17 @@ function StudioCollection({ studio, medium, onChooseStudio, onSkill, onNavigate,
   </>;
 }
 
-const OPEN_DESIGN_SITE = 'https://open-design.ai';
+const PROJECT_SITE = 'https://github.com/nexu-io/openmotion';
 const footerSocialLinks = [
-  { label: 'X / Twitter', href: 'https://x.com/OpenDesignHQ' },
-  { label: 'YouTube', href: 'https://www.youtube.com/@Open-Design-ai' },
   { label: 'GitHub', href: GITHUB_REPOSITORY },
   { label: discord.platform, href: discord.href },
 ] as const;
 const footerLegalLinks = [
-  { label: 'About', href: `${OPEN_DESIGN_SITE}/about` },
+  { label: 'About', href: PROJECT_SITE },
   { label: 'Documentation', href: `${GITHUB_REPOSITORY}/tree/main/docs` },
-  { label: 'Privacy Policy', href: `${OPEN_DESIGN_SITE}/privacy` },
-  { label: 'Terms of Service', href: `${OPEN_DESIGN_SITE}/terms` },
-  { label: 'Refund Policy', href: `${OPEN_DESIGN_SITE}/refund` },
+  { label: 'Privacy Policy', href: '/privacy' },
+  { label: 'Terms of Service', href: '/terms' },
+  { label: 'Refund Policy', href: '/refund' },
   { label: 'Report an issue', href: `${GITHUB_REPOSITORY}/issues/new/choose` },
 ] as const;
 
@@ -354,9 +353,9 @@ function CapabilityIndex({ active, onModel, onNavigate, onChooseStudio, onBrandK
   </div>
   <div className="om-capability-meta">
     <p className="om-capability-meta-copy" lang="en">
-      <a href={OPEN_DESIGN_SITE} target="_blank" rel="noopener noreferrer">open-design.ai</a>
+      <a href={PROJECT_SITE} target="_blank" rel="noopener noreferrer">openmotion</a>
       <span aria-hidden="true"> · </span>
-      <span>OpenDesign &amp; OpenMotion</span>
+      <span>OpenMotion</span>
     </p>
     <nav className="om-capability-social" aria-label={t('Social channels')}>
       {footerSocialLinks.map(link => (
@@ -474,8 +473,8 @@ function ExploreCollection({ community, root, firstPages, ...props }: ExplorePro
   return <>
     {!medium && <div className="om-explore-features" data-split={showFeatureSplit}>
       {community ? <CommunitySpotlight community={community} skill={skills[0]} onChooseStudio={onChooseStudio} /> :
-        <ExploreBlackFridaySpotlight active={active} onOpenBlackFriday={props.onOpenBlackFriday} onNavigate={onNavigate}
-          onOpenMotionEditor={props.onOpenMotionEditor} motionEditorDisabled={props.motionEditorDisabled} onModelHub={props.onModelHub} />}
+        saasPromosEnabled() ? <ExploreBlackFridaySpotlight active={active} onOpenBlackFriday={props.onOpenBlackFriday} onNavigate={onNavigate}
+          onOpenMotionEditor={props.onOpenMotionEditor} motionEditorDisabled={props.motionEditorDisabled} onModelHub={props.onModelHub} /> : null}
       {!showHomeSpotlight && featuredTemplate && <TemplateSpotlight item={featuredTemplate} onTry={tryVideoPrompt} />}
       {!showHomeSpotlight && initialTemplateError && templateError}
       {!showHomeSpotlight && initialLoading && <CoverPlaceholder className="om-featured-template-skeleton" />}

@@ -78,6 +78,7 @@ import { StudioRouterProvider } from '../router/createAppRouter';
 import { useWorkspaceBlocker } from '../router/useWorkspaceBlocker';
 import { isNotFoundSpaPath } from '../../../shared/spa-routes';
 import { isCloudFeatureEnabled, useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import { saasOneTapEnabled, saasPromosEnabled } from '../saas/flags';
 import { parseProjectIdFromHash } from '../utils/projectRouting';
 
 import { WorkspaceChromeContext, useWorkspaceChrome, type WorkspaceChrome, type EditorGuard, type GuestSignInIntent } from './WorkspaceChromeContext';
@@ -287,7 +288,9 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
   // Shown inside the campaign window unless dismissed today.
   const [bfBannerShown, setBfBannerShown] = useMinuteCondition(shouldShowBlackFridayBanner);
   const exploreCampaign = useExploreCampaign(lastExplore.current);
-  const bfBannerVisible = !hostChrome && bfBannerShown;
+  const promosEnabled = saasPromosEnabled();
+  const oneTapEnabled = saasOneTapEnabled();
+  const bfBannerVisible = promosEnabled && !hostChrome && bfBannerShown;
   const closeBfBanner = useCallback(() => { dismissBannerToday(); setBfBannerShown(false); }, [setBfBannerShown]);
   const expireBfBanner = useCallback(() => setBfBannerShown(false), [setBfBannerShown]);
   const [projectQuery, setProjectQuery] = useState('');
@@ -787,25 +790,31 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     openTemplate: openTemplateFromOverlay,
   };
   return <WorkspaceChromeContext.Provider value={value}>
-    <WorkspaceGoogleOneTap
-      bfBannerVisible={bfBannerVisible}
-      hostChrome={hostChrome}
-      showToast={navigationToast.showToast}
-      dismissToast={navigationToast.dismissToast}
-    />
+    {oneTapEnabled && (
+      <WorkspaceGoogleOneTap
+        bfBannerVisible={bfBannerVisible}
+        hostChrome={hostChrome}
+        showToast={navigationToast.showToast}
+        dismissToast={navigationToast.dismissToast}
+      />
+    )}
     <StudioToastViewport {...navigationToast} />
     <StudioConnectionToast reconnecting={reconnecting} />
     <DesktopUpdatePrompt />
-    <CutoverBlockingModal
-      status={cutover.status}
-      checking={cutover.checking}
-      isPreview={cutover.previewPhase !== null}
-      onCheckNow={() => { void cutover.checkNow(); }}
-    />
-    <CutoverDevPreviewBar
-      previewPhase={cutover.previewPhase}
-      onSelectPhase={cutover.setPreviewPhase}
-    />
+    {promosEnabled && (
+      <CutoverBlockingModal
+        status={cutover.status}
+        checking={cutover.checking}
+        isPreview={cutover.previewPhase !== null}
+        onCheckNow={() => { void cutover.checkNow(); }}
+      />
+    )}
+    {promosEnabled && (
+      <CutoverDevPreviewBar
+        previewPhase={cutover.previewPhase}
+        onSelectPhase={cutover.setPreviewPhase}
+      />
+    )}
     {archives.manager}
     <Dialog.Root open={sidebarOpen && narrow && editorActive && !mobileEditorGate} onOpenChange={setSidebarOpen}>
     <div ref={applicationRef} className="om-application" data-embedded={presentation.embedded} data-host-chrome={hostChrome} data-has-bf-banner={bfBannerVisible || undefined} data-navigation-collapsed={navigationCollapsed}>
@@ -819,11 +828,13 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
         onOpenScenario={workflowsEnabled ? (id, runId) => openScenario(id, runId) : undefined}
         onOpenScenarioHub={workflowsEnabled ? () => openScenarioHub() : undefined}
         onNavigate={openStudio} onNavigateSound={openAudioNav} />
-      <CutoverTopBanner
-        status={cutover.status}
-        dismissed={cutover.bannerDismissed}
-        onDismiss={cutover.dismissBanner}
-      />
+      {promosEnabled && (
+        <CutoverTopBanner
+          status={cutover.status}
+          dismissed={cutover.bannerDismissed}
+          onDismiss={cutover.dismissBanner}
+        />
+      )}
       <AuthRecoveryNotice
         signedIn={!guestMode && Boolean(workspace.status)}
         onRetry={workspace.retryConnection}
@@ -902,7 +913,7 @@ function WorkspaceFrameInner({ children, waitForSaves, projectId, sessionId, blo
     </div>
     </Dialog.Root>
     <OverlayLayer {...overlaySharedProps} placement="portal" />
-    <EntitlementModalHost />
+    {promosEnabled && <EntitlementModalHost />}
   </WorkspaceChromeContext.Provider>;
 }
 
@@ -931,7 +942,7 @@ export function WorkspaceGoogleOneTap({
       }
       const displayMessage =
         errorCode === 'ACCOUNT_BANNED'
-          ? t('Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact support@open-design.ai and we will help investigate.')
+          ? t('Account temporarily suspended. We detected abnormal payment risk on this account and have temporarily suspended account access. If you believe this is a mistake, please contact your administrator.')
           : errorCode === 'ACCOUNT_FROZEN'
             ? t('This account is frozen or scheduled for deletion.')
             : errorCode === 'LINK_CONFIRM_REQUIRED'

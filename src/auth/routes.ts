@@ -1135,7 +1135,8 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
   // Same-Origin Google One Tap & Upgrade Handoff (OIDC + configured One Tap S2S)
   // -------------------------------------------------------------------------
 
-  if (deps.config.AUTH_MODE === 'oidc' && deps.amrIdentity?.isOneTapConfigured()) {
+  const amrEnabled = deps.config.AMR_ENABLED;
+  if (amrEnabled && deps.config.AUTH_MODE === 'oidc' && deps.amrIdentity?.isOneTapConfigured()) {
     const amrIdentity = deps.amrIdentity;
 
     const oneTapLog = createLogger({ bindings: { component: 'auth-one-tap' } });
@@ -1800,7 +1801,7 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
 
       return unavailableResponse(appUserId);
     });
-  } else {
+  } else if (amrEnabled) {
     // Fallback when AMR identity handoff is not configured (e.g. standalone OIDC without AMR client
     // or dev mode) so browser Pricing/Manage-subscription links never land on a 404.
     app.get('/auth/upgrade-handoff', (c) => {
@@ -1833,7 +1834,9 @@ export function createAuthRoutes(deps: AuthRoutesDeps): Hono<AuthEnv> {
     });
   }
 
-  mountDesktopHandoffRoutes(app, deps, { oidcProvenanceStore: desktopOidcProvenanceStore });
+  if (amrEnabled) {
+    mountDesktopHandoffRoutes(app, deps, { oidcProvenanceStore: desktopOidcProvenanceStore });
+  }
 
   // -------------------------------------------------------------------------
   // OAuth 2.1 Proxy Endpoints (DCR, PKCE Authorize, Token, Revoke)

@@ -18,6 +18,7 @@ import type {
 } from '../../src/contracts/storage.ts';
 import type { Database } from '../../src/db/client.ts';
 import * as schema from '../../src/db/schema/index.ts';
+import { mediaKey, mediaOrigin, publicCmsOrigin } from '../../shared/repository-media.ts';
 import { catalogBlobKey } from '../../src/infra/storage.ts';
 import type { HotTextCache } from '../../src/infra/redis.ts';
 import { createCatalogRoutes, type CatalogRouteEnv } from '../../src/routes/catalog.ts';
@@ -979,7 +980,7 @@ describe('Idempotent Catalog CAS Sync (syncCatalogCas)', () => {
       pngBytes.writeUInt32BE(640, 16);
       pngBytes.writeUInt32BE(360, 20);
       const pngSha = createHash('sha256').update(pngBytes).digest('hex');
-      const pngUrl = `https://releases.open-design.ai/open-motion/media/sha256/${pngSha}.png`;
+      const pngUrl = `${mediaOrigin}/${mediaKey(pngSha, 'hero.png')}`;
 
       const indexBytes = Buffer.from('<div data-composition-id="root"><img src="assets/lfs/hero.png"></div>', 'utf8');
       const indexSha = createHash('sha256').update(indexBytes).digest('hex');
@@ -1178,7 +1179,7 @@ function publishedTemplate(id: string, html: string, catalogVersion = 'prism:tes
   return { id, kind: 'prism', catalogVersion, sortOrder: 1, featuredOrder: null, hasHtmlProject: true,
     instructionsMd: null, motionMd: null, metadata: { entry: { templateId: id, original: { templateName: id } } },
     files: [{ path: 'index.html', bytes: null, sizeBytes: bytes.length, sha256, mimeType: 'text/html',
-      remoteUrl: `https://r.open-design.ai/files/${sha256}`, metadata: null, isProjectFile: true, isAvailable: false }] };
+      remoteUrl: `${publicCmsOrigin}/files/${sha256}`, metadata: null, isProjectFile: true, isAvailable: false }] };
 }
 
 describe('Runtime template clones', () => {

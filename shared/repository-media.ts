@@ -2,7 +2,22 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 
-export const mediaOrigin = 'https://releases.open-design.ai';
+function envOrigin(name: string, fallback: string): string {
+  const raw = typeof process !== 'undefined' ? process.env?.[name]?.trim() : undefined;
+  if (!raw) return fallback;
+  try {
+    const parsed = new URL(raw);
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && !parsed.username && !parsed.password) {
+      return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+    }
+  } catch {
+    // Fall through to the local default.
+  }
+  return fallback;
+}
+
+/** Public origin serving self-hosted repository media; override with MEDIA_PUBLIC_ORIGIN. */
+export const mediaOrigin = envOrigin('MEDIA_PUBLIC_ORIGIN', 'http://127.0.0.1:9000/openmotion');
 export const skillPreviewMedia = /^studio\/src\/motion\/skill-covers\/[a-z0-9-]+\.(?:mp4|webm|gif|webp)$/;
 export const mediaPrefix = 'open-motion/media/sha256/';
 export const maxMediaBytes = 50 * 1024 * 1024;
@@ -23,13 +38,24 @@ export function mediaKey(sha256: string, name: string): string {
   return mediaPrefix + sha256 + '.' + extension;
 }
 
-export const publicCmsOrigin = 'https://r.open-design.ai';
+/** Public origin serving content-addressed CMS files; override with CMS_PUBLIC_ORIGIN. */
+export const publicCmsOrigin = envOrigin('CMS_PUBLIC_ORIGIN', 'http://127.0.0.1:4173');
+
+// Transitional read compatibility for media URLs committed before the self-hosted CDN migration.
+function envOriginList(name: string, defaults: readonly string[]): readonly string[] {
+  const raw = typeof process !== 'undefined' ? process.env?.[name]?.trim() : undefined;
+  const values = (raw || defaults.join(',')).split(',').map(value => value.trim().replace(/\/+$/, '')).filter(Boolean);
+  return [...new Set(values)];
+}
+const legacyMediaOrigins = envOriginList('LEGACY_MEDIA_ORIGINS', ['https://releases.open-design.ai']);
+const legacyPublicCmsOrigins = envOriginList('LEGACY_CMS_ORIGINS', ['https://r.open-design.ai']);
 
 export function isPublicCmsFileUrl(value: unknown): value is string {
   if (typeof value !== 'string') return false;
   const url = URL.parse(value);
+  const allowedOrigins = new Set([publicCmsOrigin, ...legacyPublicCmsOrigins]);
   return Boolean(url &&
-    url.origin === publicCmsOrigin &&
+    allowedOrigins.has(url.origin) &&
     /^\/files\/[a-f0-9]{64}$/.test(url.pathname) &&
     !url.username && !url.password && !url.search && !url.hash);
 }
@@ -42,7 +68,8 @@ export function cmsUrl(value: unknown): string {
 export function validateMediaLock(file: MediaLock): void {
   mediaPath(file.path);
   assert(Number.isSafeInteger(file.bytes) && file.bytes > 0 && file.bytes <= maxMediaBytes, 'Media exceeds 50 MiB or has invalid size');
-  assert.equal(file.url, mediaOrigin + '/' + mediaKey(file.sha256, file.path), 'Require an immutable public media URL matching its SHA-256');
+  const key = mediaKey(file.sha256, file.path);
+  assert.ok([mediaOrigin, ...legacyMediaOrigins].some(origin => file.url === `${origin}/${key}`), 'Require an immutable public media URL matching its SHA-256');
 }
 
 export function validateMediaManifest(value: MediaManifest): MediaManifest {

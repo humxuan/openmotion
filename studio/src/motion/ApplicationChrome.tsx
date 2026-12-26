@@ -36,6 +36,7 @@ import { WorkspaceResourceActions } from './WorkspaceResourceActions';
 import { WorkspaceSearch } from './WorkspaceSearch';
 import { preloadWorkspacePage } from '../router/lazyPages';
 import { useCloudFeatureEnabled } from '../utils/cloudFeatures';
+import { saasPromosEnabled } from '../saas/flags';
 
 const avatarSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const themeLabels = { light: 'Light', dark: 'Dark', system: 'System' } as const;
@@ -77,7 +78,7 @@ export function ApplicationHeader({ settings, atExploreHome, onSkill, openAsset,
     <div className="om-app-header-actions">
       {!compactActions && workspaceActions()}
       <div className="om-app-header-links"><CommunityLink /><GitHubLink /></div>
-      <PricingEntry trackingPage={navigation.trackingPage} />
+      {saasPromosEnabled() && <PricingEntry trackingPage={navigation.trackingPage} />}
       <ApplicationAccountMenu settings={settings} openSettings={openSettings} trackingPage={navigation.trackingPage} />
       {desktopChrome?.customWindowControls && desktopBridge && (
         <div className="om-desktop-window-controls" role="group" aria-label={t('Window controls')}>

@@ -2474,9 +2474,12 @@ export function createApiApp(deps: CreateApiAppDeps): {
     mcpDispatcher,
   };
 
+  // AMR identity is legacy cloud wiring: only auto-construct it when explicitly enabled.
   const amrIdentity =
     deps.amrIdentity ??
-    (config.AUTH_MODE === 'oidc' ? amrIdentityClientFromAppConfig(config, authCache, logger) : undefined);
+    (config.AMR_ENABLED && config.AUTH_MODE === 'oidc'
+      ? amrIdentityClientFromAppConfig(config, authCache, logger)
+      : undefined);
 
   const authDeps: AuthMiddlewareDeps = {
     config,
@@ -3410,7 +3413,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route('/motion-api', createExportRoutes({ exportService: exportsService }));
   app.route(
     '/motion-api/models',
-    createModelRoutes({ gateway, authStore, mediaJobs, consoleUrl: config.OPENDESIGN_CONSOLE_URL }),
+    createModelRoutes({
+      gateway,
+      authStore,
+      mediaJobs,
+      consoleUrl: config.OPENDESIGN_CONSOLE_URL,
+      siteName: config.SITE_NAME,
+    }),
   );
   app.route(
     '/motion-api/account',
@@ -3716,8 +3725,13 @@ export function createApiApp(deps: CreateApiAppDeps): {
         injectRuntimeConfigIntoHtml(rawHtml, browserObservabilityConfig),
         cloudTracking.browserConfig(),
       );
+      const mediaPreconnectOrigin = config.MEDIA_PUBLIC_ORIGIN
+        ? new URL(config.MEDIA_PUBLIC_ORIGIN).origin
+        : null;
       const preconnectHints = [
-        '<link rel="preconnect" href="https://r.open-design.ai" crossorigin>',
+        ...(mediaPreconnectOrigin
+          ? [`<link rel="preconnect" href="${mediaPreconnectOrigin}" crossorigin>`]
+          : []),
         ...(previewHostIsolationEnabled && previewOriginUrl
           ? [`<link rel="preconnect" href="${previewOriginUrl.origin}" crossorigin>`]
           : []),
@@ -3737,6 +3751,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
       const pricingUrlMeta = config.OPENDESIGN_PRICING_URL
         ? `<meta name="openmotion-pricing-url" content="${escapeMetaAttr(config.OPENDESIGN_PRICING_URL)}">`
         : '';
+      const saasUiMeta = `<meta name="openmotion-saas-ui" content="promos=${config.SAAS_PROMOS_ENABLED ? '1' : '0'};one-tap=${config.AMR_ENABLED ? '1' : '0'}">`;
+      const siteNameMeta = config.SITE_NAME
+        ? `<meta name="openmotion-site-name" content="${escapeMetaAttr(config.SITE_NAME)}">`
+        : '';
+      const mediaOriginMeta = config.MEDIA_PUBLIC_ORIGIN
+        ? `<meta name="openmotion-media-origin" content="${escapeMetaAttr(config.MEDIA_PUBLIC_ORIGIN)}">`
+        : '';
+      const cmsOriginMeta = config.CMS_PUBLIC_ORIGIN
+        ? `<meta name="openmotion-cms-origin" content="${escapeMetaAttr(config.CMS_PUBLIC_ORIGIN)}">`
+        : '';
       // Only a direct, explicit project open needs the editor inventory and root source.
       // The normal authenticated GETs consume these navigation-scoped browser preloads.
       const projectId = editorProjectIdFromPath(pathname) ?? requestUrl.searchParams.get('project');
@@ -3746,7 +3770,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         ? `<link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="/api/projects/${projectId}?view=editor" fetchpriority="high"><link rel="preload" as="fetch" crossorigin data-editor-bootstrap href="${projectSourceReadUrl(projectId, 'index.html')}">`
         : '';
       const studioHtml = renderedHtml.replace('</head>',
-        `${preconnectHints}${projectHints}<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">${previewOriginMeta}${gamePlayOriginMeta}${consoleUrlMeta}${pricingUrlMeta}</head>`);
+        `${preconnectHints}${projectHints}<meta name="openmotion-runtime" content="cloud-diskless" data-editor-open="1" data-file-source="query">${previewOriginMeta}${gamePlayOriginMeta}${consoleUrlMeta}${pricingUrlMeta}${saasUiMeta}${siteNameMeta}${mediaOriginMeta}${cmsOriginMeta}</head>`);
       const bytes = Buffer.from(studioHtml, 'utf8');
       const etag = `"sha256:${createHash('sha256').update(bytes).digest('hex')}"`;
       const originAgentClusterHeaders: Record<string, string> = previewHostIsolationEnabled

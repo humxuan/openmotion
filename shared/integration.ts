@@ -365,9 +365,8 @@ export function setupGuideUrl(info: IntegrationInfo | null) {
     return 'https://github.com/nexu-io/openmotion/blob/main/deploy/README.md';
   }
   if (!info || info.templateSource === 'repository') return 'https://github.com/nexu-io/openmotion/blob/main/docs/install.md';
-  const envVal = info.transport.type === 'stdio' ? info.transport.env.MOTION_TEMPLATE_ENV : undefined;
-  const environment = info.templateEnvironment ?? envVal ?? 'prod';
-  return `https://releases.open-design.ai/open-motion/${environment === 'dev' ? 'dev/' : ''}install.md`;
+  // Self-hosted deployments fall back to the bundled install guide; no external release host.
+  return 'https://github.com/nexu-io/openmotion/blob/main/docs/install.md';
 }
 
 export function cloudMcpLocalMigrationInstructions(publicOrigin: string): string {
@@ -489,7 +488,7 @@ export function agentGuide(info: IntegrationInfo, host: IntegrationHost) {
         : integrationConfig(info, host).text;
     return `# OpenDesign (OpenGame & OpenMotion) · ${hostNames[host]} Cloud MCP Guide
 
-OpenDesign Cloud MCP — Streamable HTTP workspace for OpenGame local-dev templates/assets/multimodal media and editable OpenMotion video projects.
+OpenMotion Cloud MCP — Streamable HTTP workspace for templates, assets, multimodal media and editable OpenMotion video projects.
 
 ## Workspace
 

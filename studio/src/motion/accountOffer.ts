@@ -5,6 +5,7 @@ import {
   deriveOpenDesignPricingOrigin,
 } from '../../../shared/opendesign-urls';
 import { appendWebAttributionParams, getWebAttribution } from './webAttribution';
+import { saasPromosEnabled } from '../saas/flags';
 
 /** What the account page promises about multimodal generation, and the optional campaign shown beside it. */
 export const MULTIMODAL_CAPABILITIES = [
@@ -19,8 +20,8 @@ export type AccountOffer = { title: string; detail?: string; startsAt: string; e
 /**
  * The note beside the sign-in and upgrade guides: the lowest price that includes multimodal generation. Plus is the
  * lowest plan with image, video and audio models (Free and Go have none), and its standing annual price is $168 a
- * year, $14 a month billed yearly (open-design.ai/pricing, read 2026-11-21; Pro $840, Max $1,680 a year). No price is delivered to
- * Studio by Prism or AMR, so update this copy in settings-ui.json for every locale when that price changes. A
+ * year, $14 a month billed yearly (plan pricing read 2026-11-21; Pro $840, Max $1,680 a year). No price is delivered to
+ * Studio by Prism or the identity provider, so update this copy in settings-ui.json for every locale when that price changes. A
  * time-limited campaign sets `endsAt`.
  */
 export const ACCOUNT_OFFER: AccountOffer | null = {
@@ -46,10 +47,10 @@ function readRuntimeMetaUrl(name: string): string | null {
 }
 
 /**
- * Default OpenDesign console URL for the current deployment:
- * 1. Runtime `<meta name="openmotion-console-url">` injected by the Cloud API server.
- * 2. Derived from `window.location.origin` (e.g. `openmotion.<domain>` -> `https://open-design.<domain>/cloud`).
- * 3. Production fallback `https://open-design.ai/cloud`.
+ * Default account/subscription console URL for the current deployment:
+ * 1. Runtime `<meta name="openmotion-console-url">` injected by the API server.
+ * 2. Derived from `window.location.origin` -> `<origin>/settings/subscription`.
+ * 3. Local fallback `http://127.0.0.1:4173/settings/subscription`.
  */
 export function resolveDefaultConsoleUrl(): string {
   const fromMeta = readRuntimeMetaUrl('openmotion-console-url');
@@ -61,11 +62,11 @@ export function resolveDefaultConsoleUrl(): string {
 }
 
 /**
- * Default OpenDesign pricing origin for the current deployment:
+ * Default pricing origin for the current deployment:
  * 1. Runtime `<meta name="openmotion-pricing-url">` origin.
  * 2. Runtime `<meta name="openmotion-console-url">` origin.
  * 3. Derived from `window.location.origin`.
- * 4. Production fallback `https://open-design.ai`.
+ * 4. Local fallback `http://127.0.0.1:4173`.
  */
 export function resolveDefaultPricingOrigin(): string {
   return deriveOpenDesignPricingOrigin({
@@ -138,6 +139,7 @@ export function subscriptionEntryId(href: string | null | undefined): string | u
 }
 
 export function activeAccountOffer(now = Date.now(), offer = ACCOUNT_OFFER) {
+  if (!saasPromosEnabled()) return null;
   if (!offer || now < Date.parse(offer.startsAt)) return null;
   return offer.endsAt === undefined || now <= Date.parse(offer.endsAt) ? offer : null;
 }

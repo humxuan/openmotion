@@ -211,12 +211,11 @@ const rawConfigSchema = z.object({
   OAUTH_DCR_BLOCKED_HTTPS_HOSTS: optionalNonEmptyString,
   OAUTH_DCR_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).max(1000).default(30),
 
-  // Unified OpenDesign Model Gateway & AMR Identity
-  MODEL_GATEWAY_MODE: z.enum(['opendesign', 'mock']).default('opendesign'),
-  OPENDESIGN_API_URL: z.string().url().default('https://amr-api.open-design.ai'),
-  OPENDESIGN_LINK_URL: z.string().url().default('https://amr-link.open-design.ai'),
-  // OpenDesign web console that account/plan links open; non-production environments point at their own console.
-  // When omitted, derived from APP_PUBLIC_ORIGIN (falling back to https://open-design.ai/cloud).
+  // Unified Model Gateway & optional legacy cloud identity
+  MODEL_GATEWAY_MODE: z.enum(['own', 'opendesign', 'mock']).default('own'),
+  OPENDESIGN_API_URL: optionalUrl,
+  OPENDESIGN_LINK_URL: optionalUrl,
+  // Self-hosted account/subscription URL; when omitted, derived from APP_PUBLIC_ORIGIN.
   OPENDESIGN_CONSOLE_URL: optionalUrl,
   OPENDESIGN_PRICING_URL: optionalUrl,
   OPENDESIGN_ONE_TAP_INTERNAL_URL: optionalUrl,
@@ -304,7 +303,7 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   validateOidcTrustedHosts(config);
 
-  // OpenDesign internal token requirement when live gateway mode is active on api or media worker.
+  // Legacy cloud gateway credentials are only required when explicitly opting back into opendesign mode.
   if (
     (config.WORKER_ROLE === 'api' || config.WORKER_ROLE === 'media') &&
     config.MODEL_GATEWAY_MODE === 'opendesign' &&
@@ -312,7 +311,7 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     !config.OPENDESIGN_S2S_API_KEY
   ) {
     throw new Error(
-      'INVALID_CONFIG: MODEL_GATEWAY_MODE=opendesign requires OPENDESIGN_INTERNAL_API_TOKEN (or OPENDESIGN_S2S_API_KEY; set MODEL_GATEWAY_MODE=mock for local dev/tests).',
+      'INVALID_CONFIG: MODEL_GATEWAY_MODE=opendesign requires OPENDESIGN_INTERNAL_API_TOKEN (or OPENDESIGN_S2S_API_KEY; use MODEL_GATEWAY_MODE=own or mock for self-hosted deployments).',
     );
   }
 

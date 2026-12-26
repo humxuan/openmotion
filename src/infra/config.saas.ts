@@ -24,9 +24,16 @@ export const saasEnvSchema = z.object({
   SAAS_BILLING_ENABLED: booleanEnv.default(false),
   SAAS_PAYMENTS_ENABLED: booleanEnv.default(false),
   SAAS_AGENT_ENABLED: booleanEnv.default(false),
+  // Studio promotion / campaign / upgrade surfaces stay hidden unless explicitly enabled.
+  SAAS_PROMOS_ENABLED: booleanEnv.default(false),
   // Self-hosted brand placeholders consumed by later phases (never required now).
   SITE_NAME: z.string().trim().min(1).optional(),
   SITE_ORIGIN: z.string().url().optional(),
+  SITE_SUPPORT_EMAIL: z.string().trim().min(3).optional(),
+  // Public origin for self-hosted template/media assets (empty = derive from APP_PUBLIC_ORIGIN/S3).
+  MEDIA_PUBLIC_ORIGIN: z.string().url().optional(),
+  // Public origin serving content-addressed CMS files (empty = same origin as the app).
+  CMS_PUBLIC_ORIGIN: z.string().url().optional(),
 });
 
 export type SaasConfig = z.infer<typeof saasEnvSchema>;

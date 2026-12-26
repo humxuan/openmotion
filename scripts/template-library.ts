@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { loadRepositoryCatalog, lfsPointer, repositoryAssetFile, repositoryMediaFile } from '../shared/repository-template-catalog.ts';
 import { isMain } from '../shared/entry.ts';
-import { cmsUrl, mediaOrigin, validateMediaLock } from '../shared/repository-media.ts';
+import { cmsUrl, mediaOrigin, publicCmsOrigin, validateMediaLock } from '../shared/repository-media.ts';
 
 export { cmsUrl } from '../shared/repository-media.ts';
 
@@ -245,7 +245,7 @@ export async function importCatalog(
   const manifest: CatalogManifest = {
     schemaVersion: 1,
     source: {
-      url: `https://r.open-design.ai/resources/${publication.resourceId}/channels/default/main.json`,
+      url: (process.env.TEMPLATE_RESOURCE_ORIGIN?.trim() || publicCmsOrigin) + `/resources/${publication.resourceId}/channels/default/main.json`,
       sha256: digest(bytes),
     },
     publication: { ...identity, locales },

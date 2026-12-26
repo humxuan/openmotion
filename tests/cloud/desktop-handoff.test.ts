@@ -42,6 +42,7 @@ function makeConfig(overrides: Record<string, string | undefined> = {}): AppConf
     OIDC_CLIENT_SECRET: 'ephemeral-test-client-secret',
     SESSION_SECRET: '0'.repeat(32),
     MODEL_GATEWAY_MODE: 'mock',
+    AMR_ENABLED: 'true',
     DATABASE_URL: 'postgres://postgres:postgres@127.0.0.1:5432/openmotion',
     REDIS_URL: 'redis://127.0.0.1:6379',
     ...overrides,

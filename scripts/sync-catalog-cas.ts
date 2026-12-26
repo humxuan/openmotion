@@ -2,7 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { eq } from 'drizzle-orm';
 import { isMain } from '../shared/entry.ts';
-import { boundedMediaBody, downloadMedia, validateMediaLock } from '../shared/repository-media.ts';
+import { boundedMediaBody, downloadMedia, mediaOrigin, publicCmsOrigin, validateMediaLock } from '../shared/repository-media.ts';
 import {
   lfsPointer,
   loadRepositoryCatalog,
@@ -183,10 +183,17 @@ async function fetchVerifiedCatalogRemoteBytes(
   fetchImpl: typeof fetch,
 ): Promise<Buffer> {
   const parsed = new URL(url);
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+  const cmsFilePrefix = `${publicCmsOrigin}/files/`;
+  const configuredMediaOrigin = url.startsWith(`${mediaOrigin}/`);
+  const configuredCmsOrigin = url.startsWith(cmsFilePrefix);
+  if (parsed.username || parsed.password || (parsed.protocol !== 'https:' && !configuredMediaOrigin && !configuredCmsOrigin)) {
     throw new CatalogRemoteIntegrityError(`Invalid remote catalog asset URL for ${filePath}`);
   }
-  if (parsed.hostname === 'releases.open-design.ai') {
+  const extraAllowedHosts = (process.env.CATALOG_SYNC_ALLOWED_HOSTS ?? '')
+    .split(',')
+    .map(host => host.trim().toLowerCase())
+    .filter(Boolean);
+  if (configuredMediaOrigin) {
     const lock = { path: filePath, url, bytes: expectedBytes, sha256: expectedSha256 };
     try {
       validateMediaLock(lock);
@@ -205,7 +212,7 @@ async function fetchVerifiedCatalogRemoteBytes(
       throw error;
     }
   }
-  if (parsed.hostname === 'r.open-design.ai' && parsed.pathname === `/files/${expectedSha256}`) {
+  if (configuredCmsOrigin && parsed.pathname === `${new URL(cmsFilePrefix).pathname}${expectedSha256}`) {
     const response = await fetchImpl(parsed, {
       redirect: 'error',
       signal: AbortSignal.timeout(60_000),
@@ -219,6 +226,14 @@ async function fetchVerifiedCatalogRemoteBytes(
       }
       throw error;
     }
+    if (bytes.byteLength !== expectedBytes || sha256Hex(bytes) !== expectedSha256) {
+      throw new CatalogRemoteIntegrityError(`Downloaded asset hash/length mismatch for ${filePath}`);
+    }
+    return bytes;
+  }
+  if (extraAllowedHosts.includes(parsed.hostname.toLowerCase())) {
+    const response = await fetchImpl(parsed, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
+    const bytes = await boundedMediaBody(response, Math.min(expectedBytes, maxLfsAssetBytes));
     if (bytes.byteLength !== expectedBytes || sha256Hex(bytes) !== expectedSha256) {
       throw new CatalogRemoteIntegrityError(`Downloaded asset hash/length mismatch for ${filePath}`);
     }

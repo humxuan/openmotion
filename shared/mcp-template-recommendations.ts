@@ -1,4 +1,18 @@
 import { ToolInputError } from './tool-input-error.ts';
+
+/** Origin serving content-addressed template media; override with CMS_PUBLIC_ORIGIN. */
+const cmsMediaOrigin = (() => {
+  const raw = (typeof process !== 'undefined' ? process.env.CMS_PUBLIC_ORIGIN : '')?.trim();
+  if (raw) {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.origin;
+    } catch {
+      // Fall through to the local default.
+    }
+  }
+  return 'http://127.0.0.1:4173';
+})();
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -165,7 +179,7 @@ export function loadTemplatePresentation(options: { directory?: string; applicat
   });
   const script = regularFile(directory, 'build/app.js').toString('utf8');
   const css = regularFile(directory, 'build/app.css').toString('utf8');
-  const metadata = { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: ['blob:', 'https://r.open-design.ai'] } },
+  const metadata = { ui: { prefersBorder: false, csp: { connectDomains: [], resourceDomains: ['blob:', cmsMediaOrigin] } },
     'openai/ui': { preferredDisplayMode: 'inline' } };
   const skeleton = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>{{css}}</style></head><body><main id="openmotion-template-cards"></main><script>window.__OPENMOTION_TEMPLATE_CARDS__={{bootstrap}};</script><script>{{script}}</script></body></html>';
   // This identity precedes HTML injection, avoiding a self-referential content hash.

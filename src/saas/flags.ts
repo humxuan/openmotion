@@ -2,8 +2,9 @@ import { getConfig } from '../infra/config.ts';
 import { parseSaasConfig, type SaasConfig } from '../infra/config.saas.ts';
 
 /**
- * Typed SaaS feature switches. Defaults are all off so the fork behaves exactly like
- * upstream until a phase explicitly turns a switch on through the environment.
+ * Typed SaaS feature switches. Defaults are all off so the fork behaves like a
+ * self-hosted deployment until a phase explicitly turns a switch on through the
+ * environment.
  */
 export interface SaasFlags {
   readonly amr: boolean;
@@ -11,6 +12,7 @@ export interface SaasFlags {
   readonly billing: boolean;
   readonly payments: boolean;
   readonly agent: boolean;
+  readonly promos: boolean;
 }
 
 function toSaasFlags(config: SaasConfig): SaasFlags {
@@ -20,6 +22,7 @@ function toSaasFlags(config: SaasConfig): SaasFlags {
     billing: config.SAAS_BILLING_ENABLED,
     payments: config.SAAS_PAYMENTS_ENABLED,
     agent: config.SAAS_AGENT_ENABLED,
+    promos: config.SAAS_PROMOS_ENABLED,
   };
 }
 

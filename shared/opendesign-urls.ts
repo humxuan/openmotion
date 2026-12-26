@@ -1,16 +1,13 @@
-export const DEFAULT_OPENDESIGN_ORIGIN = 'https://open-design.ai';
-export const DEFAULT_OPENDESIGN_CONSOLE_URL = `${DEFAULT_OPENDESIGN_ORIGIN}/cloud`;
-export const DEFAULT_OPENDESIGN_PRICING_URL = `${DEFAULT_OPENDESIGN_ORIGIN}/pricing`;
-
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-
-function normalizeHostname(raw: string): string {
-  return raw.trim().toLowerCase().replace(/\.$/, '');
-}
-
-function isIpLiteral(hostname: string): boolean {
-  return /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname) || hostname.includes(':');
-}
+/**
+ * Self-hosted site URLs for account, console and pricing links.
+ *
+ * Deployments derive every link from their own public origin. The constants below are
+ * the last-resort local fallback used by tooling and tests; production API wiring
+ * always passes `APP_PUBLIC_ORIGIN` / `SITE_ORIGIN` explicitly.
+ */
+export const DEFAULT_OPENDESIGN_ORIGIN = 'http://127.0.0.1:4173';
+export const DEFAULT_OPENDESIGN_CONSOLE_URL = `${DEFAULT_OPENDESIGN_ORIGIN}/settings/subscription`;
+export const DEFAULT_OPENDESIGN_PRICING_URL = `${DEFAULT_OPENDESIGN_ORIGIN}/settings/subscription`;
 
 function parseSafeHttpUrl(raw?: string | null): URL | null {
   if (!raw) return null;
@@ -28,45 +25,17 @@ function parseSafeHttpUrl(raw?: string | null): URL | null {
 }
 
 /**
- * Derive the matching OpenDesign site origin from the current OpenMotion host when no explicit
- * console/pricing override is configured:
- * - `openmotion.<base-domain>` / `*.openmotion.<base-domain>` (multi-label base domain) -> `https://open-design.<base-domain>`
- * - `*.open-design.<base-domain>` (multi-label base domain) -> `https://open-design.<base-domain>`
- * - `staging.open-design.ai` / `*.staging.open-design.ai` -> `https://staging.open-design.ai`
- * - `open-design.ai` / `*.open-design.ai` -> `https://open-design.ai`
- * - Loopback, IP literals, single-label or unrelated hosts -> `https://open-design.ai`
+ * Kept for callers that used hostname derivation. Self-hosted deployments never map
+ * to another domain, so the neutral fallback origin is returned.
  */
-export function deriveOpenDesignOriginFromHostname(hostname?: string | null): string {
-  if (!hostname) return DEFAULT_OPENDESIGN_ORIGIN;
-  const host = normalizeHostname(hostname);
-  if (!host || LOOPBACK_HOSTS.has(host) || isIpLiteral(host)) {
-    return DEFAULT_OPENDESIGN_ORIGIN;
-  }
-
-  if (host === 'staging.open-design.ai' || host.endsWith('.staging.open-design.ai')) {
-    return 'https://staging.open-design.ai';
-  }
-  if (host === 'open-design.ai' || host.endsWith('.open-design.ai')) {
-    return DEFAULT_OPENDESIGN_ORIGIN;
-  }
-
-  const openDesignDomainMatch = host.match(/^(?:.+\.)?open-design\.([^.]+\..+)$/);
-  if (openDesignDomainMatch) {
-    return `https://open-design.${openDesignDomainMatch[1]}`;
-  }
-
-  const openMotionDomainMatch = host.match(/^(?:.+\.)?openmotion\.([^.]+\..+)$/);
-  if (openMotionDomainMatch) {
-    return `https://open-design.${openMotionDomainMatch[1]}`;
-  }
-
+export function deriveOpenDesignOriginFromHostname(_hostname?: string | null): string {
   return DEFAULT_OPENDESIGN_ORIGIN;
 }
 
 export function deriveOpenDesignConsoleUrlFromOrigin(originOrUrl?: string | null): string {
   const parsed = parseSafeHttpUrl(originOrUrl);
   if (!parsed) return DEFAULT_OPENDESIGN_CONSOLE_URL;
-  return `${deriveOpenDesignOriginFromHostname(parsed.hostname)}/cloud`;
+  return `${parsed.origin}/settings/subscription`;
 }
 
 export function deriveOpenDesignPricingOrigin(options: {
@@ -79,6 +48,6 @@ export function deriveOpenDesignPricingOrigin(options: {
   const consoleBase = parseSafeHttpUrl(options.consoleUrl);
   if (consoleBase) return consoleBase.origin;
   const current = parseSafeHttpUrl(options.currentOrigin);
-  if (current) return deriveOpenDesignOriginFromHostname(current.hostname);
+  if (current) return current.origin;
   return DEFAULT_OPENDESIGN_ORIGIN;
 }

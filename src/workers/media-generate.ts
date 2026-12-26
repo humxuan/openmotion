@@ -86,7 +86,7 @@ export interface GatewayTaskPollResult {
 }
 
 export interface PlatformModelGateway {
-  readonly providerId: 'opendesign';
+  readonly providerId: 'opendesign' | 'own';
   listMediaModels(ctx: GatewayCallContext): Promise<Model[]>;
   uploadReference(
     ctx: GatewayCallContext,

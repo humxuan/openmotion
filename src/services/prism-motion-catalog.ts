@@ -7,6 +7,7 @@ import { boundedMediaBody, cmsUrl, publicCmsOrigin } from '../../shared/reposito
 import { maxLfsAssetBytes } from '../../shared/repository-template-catalog.ts';
 import { BUILTIN_TEMPLATES, mimeTypeForPath, validateTemplateId } from './catalog-service.ts';
 import type { PreparedCatalogFile, PreparedCatalogTemplate } from './catalog-template-source.ts';
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
 export type { PreparedCatalogFile, PreparedCatalogTemplate };
 export type PrismEnvironment = 'dev' | 'prod';
@@ -211,7 +212,7 @@ export class PrismMotionCatalog {
     const configuredOrigin = options.publicOrigin ?? (environment === 'prod' ? publicCmsOrigin : undefined);
     assert(configuredOrigin, 'Set PRISM_PUBLIC_ORIGIN for the dev catalog');
     const url = new URL(configuredOrigin);
-    assert(url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash,
+    assert((url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname))) && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash,
       'PRISM_PUBLIC_ORIGIN must be an HTTPS origin');
     this.environment = environment;
     this.origin = url.origin;

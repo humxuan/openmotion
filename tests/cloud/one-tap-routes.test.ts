@@ -51,6 +51,7 @@ function makeConfig(overrides: Record<string, string | undefined> = {}): AppConf
     OIDC_CLIENT_SECRET: 'ephemeral-test-client-secret',
     SESSION_SECRET: '0'.repeat(32),
     MODEL_GATEWAY_MODE: 'mock',
+    AMR_ENABLED: 'true',
     OPENDESIGN_API_URL: AMR_API_URL,
     OPENDESIGN_ONE_TAP_INTERNAL_URL: AMR_INTERNAL_ONE_TAP_URL,
     OPENDESIGN_ONE_TAP_INTERNAL_TOKEN: ONE_TAP_INTERNAL_TOKEN,

@@ -37,6 +37,7 @@ import {
   GAME_ASSET_SEARCH_MAX_QUERY_LENGTH,
 } from '../../shared/model-catalog.ts';
 import { legacyGameCatalogTools, phase1Tools } from '../../shared/phase1-tools.ts';
+import { mediaOrigin } from '../../shared/repository-media.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -362,7 +363,7 @@ describe('OpenGame Stage 1 — Official Templates, 4 Kits, Blacklist & Public Gu
     assert.equal(catalog.games[0].playUrl, 'https://play.opengame.example/games/catch-goose-3d/index.html');
     assert.equal(catalog.games[0].cover, '/motion-api/games/catch-goose-3d/cover');
     assert.equal(catalog.games[0].topEarning, true);
-    assert.ok(catalog.games[0].bundleUrl?.startsWith('https://releases.open-design.ai/open-game/games/objects/'));
+    assert.ok(catalog.games[0].bundleUrl?.startsWith(`${mediaOrigin}/open-game/games/objects/`));
     assert.match(catalog.games[0].bundleSha256 ?? '', /^[a-f0-9]{64}$/);
     assert.ok((catalog.games[0].bundleBytes ?? 0) > 0);
 

@@ -4,7 +4,24 @@ import { createHash } from 'node:crypto';
 import { boundedMediaBody } from './repository-media.ts';
 import type { PublishedTemplate, TemplatePublication } from './repository-template-catalog.ts';
 
-export const hostedCatalogUrl = 'https://releases.open-design.ai/open-motion/templates/main/catalog.json';
+function resolveHostedCatalogUrl(): string {
+  const raw = typeof process !== 'undefined' ? process.env?.TEMPLATE_CATALOG_URL?.trim() : undefined;
+  if (raw) return raw;
+  const origin = typeof process !== 'undefined'
+    ? process.env?.SITE_ORIGIN?.trim() || process.env?.APP_PUBLIC_ORIGIN?.trim()
+    : undefined;
+  if (origin) {
+    try {
+      return `${new URL(origin).origin}/templates/catalog.json`;
+    } catch {
+      // Fall through to the local default.
+    }
+  }
+  return 'http://127.0.0.1:4173/templates/catalog.json';
+}
+
+/** Configured via TEMPLATE_CATALOG_URL (or SITE_ORIGIN / APP_PUBLIC_ORIGIN + /templates/catalog.json). */
+export const hostedCatalogUrl = resolveHostedCatalogUrl();
 const maxJsonBytes = 1024 * 1024;
 // The main catalog embeds library Skill instructions; per-file reads keep the 1 MB cap.
 const maxCatalogBytes = 16 * 1024 * 1024;

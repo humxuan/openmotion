@@ -26,7 +26,7 @@ const FEATURED_LOCAL_AGENTS: readonly GameMcpClientId[] = [
 
 const FEATURED_SHOWCASE_ID = 'community-papertrails';
 const FEATURED_SHOWCASE_GAME = communityGames.find(game => game.id === FEATURED_SHOWCASE_ID) ?? communityGames[0];
-const FEATURED_VIDEO_URL = 'https://releases.open-design.ai/open-game/media/sha256/2a9cc79b32eec2971c8c14524209176045fcdd8983517eab62c34150cb587375.mp4';
+const FEATURED_VIDEO_URL = '';
 
 /** Publish targets supported by the current OpenGame porting guides (skills/openmotion-game/SKILL.md). */
 const PUBLISH_PLATFORM_MARKS: ReadonlyArray<{

@@ -44,6 +44,7 @@ import {
 import { createStudioCompositionFilmstripsRoutes } from '../../src/studio/routes/composition-filmstrips.ts';
 import type { VirtualFileRecord } from '../../src/studio/virtual-project-store.ts';
 import { processBakeCatalogFilmstripsJob } from '../../src/workers/catalog-filmstrip-bake.ts';
+import { publicCmsOrigin } from '../../shared/repository-media.ts';
 import {
   bakeVirtualCompositionsWithChromium,
   computeFilmstripSpriteDimensions,
@@ -161,7 +162,7 @@ function makePrismFile(filePath: string, content: string | Buffer, mimeType: str
     metadata: null,
     isProjectFile: true,
     isAvailable: false,
-    remoteUrl: `https://r.open-design.ai/files/${digest}`,
+    remoteUrl: `${publicCmsOrigin}/files/${digest}`,
     bytes: null,
     content: buf,
   };
@@ -201,7 +202,7 @@ describe('Prism catalog filmstrip auto-bake', () => {
           sha256: fileSha,
           sizeBytes: 128,
           mimeType: 'text/html; charset=utf-8',
-          remoteUrl: `https://r.open-design.ai/files/${fileSha}`,
+          remoteUrl: `${publicCmsOrigin}/files/${fileSha}`,
         },
       ],
     });
@@ -238,12 +239,12 @@ describe('Prism catalog filmstrip auto-bake', () => {
               templateId: 'motion-editable',
               original: { templateName: 'Editable' },
               sortOrder: 1,
-              indexUrl: `https://r.open-design.ai/files/${indexSha}`,
+              indexUrl: `${publicCmsOrigin}/files/${indexSha}`,
               files: [
                 {
                   path: 'index.html',
                   sha256: indexSha,
-                  url: `https://r.open-design.ai/files/${indexSha}`,
+                  url: `${publicCmsOrigin}/files/${indexSha}`,
                   bytes: 13,
                 },
               ],

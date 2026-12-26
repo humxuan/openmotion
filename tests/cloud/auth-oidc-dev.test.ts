@@ -95,7 +95,7 @@ describe('Auth response cache policy', () => {
       ['POST', '/auth/one-tap', 404],
       ['POST', '/auth/logout', 200],
       ['GET', '/auth/silent-complete', 200],
-      ['GET', '/auth/upgrade-handoff', 302],
+      ['GET', '/auth/upgrade-handoff', 404],
     ] as const) {
       const response = await app.request(path, { method });
       assert.equal(response.status, status, path);

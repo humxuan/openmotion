@@ -44,7 +44,7 @@ function buildDevPreviewStatus(phase: CutoverPhase): CutoverStatusPayload {
     scheduledStartAt: scheduled.toISOString(),
     estimatedDurationMinutes: 15,
     message: null,
-    targetUrl: typeof window !== 'undefined' ? window.location.origin : 'https://apps.open-design.ai',
+    targetUrl: typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:4173',
     reloadJitterMaxSec: 3,
   };
 }

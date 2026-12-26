@@ -55,7 +55,7 @@ function readRawCookie(name: string): string | null {
 function writeFirstTouchOdAttrCookie(attr: BrowserAttribution, maxAgeSec = ATTRIBUTION_TTL_SEC): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   if (isDoNotTrackActive() || maxAgeSec <= 0) return;
-  // First-touch write-once: never overwrite an existing od_attr cookie set by open-design.ai or a prior visit.
+  // First-touch write-once: never overwrite an existing od_attr cookie from a prior visit.
   if (readRawCookie(OD_ATTR_COOKIE_NAME)) return;
   if (!hasExternalAttribution(attr)) return;
 
@@ -84,14 +84,10 @@ function writeFirstTouchOdAttrCookie(attr: BrowserAttribution, maxAgeSec = ATTRI
   const encoded = encodeURIComponent(JSON.stringify(compact));
   if (encoded.length > 3600) return;
 
-  const host = window.location.hostname.toLowerCase();
-  const domainPart = host === 'open-design.ai' || host.endsWith('.open-design.ai')
-    ? '; Domain=.open-design.ai'
-    : '';
   const securePart = window.location.protocol === 'https:' ? '; Secure' : '';
   const clampedMaxAge = Math.min(ATTRIBUTION_TTL_SEC, Math.max(1, Math.floor(maxAgeSec)));
   try {
-    document.cookie = `${OD_ATTR_COOKIE_NAME}=${encoded}; Path=/; Max-Age=${clampedMaxAge}; SameSite=Lax${domainPart}${securePart}`;
+    document.cookie = `${OD_ATTR_COOKIE_NAME}=${encoded}; Path=/; Max-Age=${clampedMaxAge}; SameSite=Lax${securePart}`;
   } catch {
     // Ignore cookie write failures in restricted frames.
   }
@@ -234,7 +230,7 @@ export function getWebAttribution(): BrowserAttribution | undefined {
  * Appends all 21 persisted attribution params onto a `URLSearchParams` instance without
  * clobbering existing explicit parameters. When `includeFallback` is true and no external
  * UTM/ClickID/referrer exists, injects `utm_source=openmotion_web` + `utm_medium=satellite`
- * so AMR & Stripe credit apps.open-design.ai instead of falling into Direct.
+ * so the billing portal credits OpenMotion instead of falling into Direct.
  */
 export function appendWebAttributionParams(
   params: URLSearchParams,

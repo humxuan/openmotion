@@ -12,8 +12,8 @@ export const MAGI2_MODAL_SEEN_COOKIE = 'od_bf_magi2_modal_seen';
 export const MAGI2_MODAL_SEEN_PARAM = 'od_bf_seen';
 export const MAGI2_MODAL_DISMISSED_STORAGE_NAME = MAGI2_MODAL_SEEN_COOKIE;
 export const MAGI2_MODAL_OPEN_EVENT = 'om:magi2-modal-change';
-export const DEFAULT_CONSOLE_PLAN_URL = 'https://open-design.ai/cloud/dashboard?billing=plan';
-export const MAGI2_MODAL_VIDEO_URL = 'https://open-design.ai/black-friday-modal/magi2-planet-6s.mp4';
+export const DEFAULT_CONSOLE_PLAN_URL = 'http://127.0.0.1:4173/settings/subscription?billing=plan';
+export const MAGI2_MODAL_VIDEO_URL = 'http://127.0.0.1:4173/black-friday-modal/magi2-planet-6s.mp4';
 
 const CLOUD_QUERY_CONTROL_KEYS = new Set([
   'billing', 'checkout', 'plan', 'interval', 'workspaceId', 'cloud_console_base',
@@ -215,10 +215,8 @@ export function readMagi2SeenCookie(cookieSource?: string): boolean {
 export function writeMagi2SeenCookie(): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   try {
-    const host = window.location.hostname || '';
-    const domainAttr = /(^|\.)open-design\.ai$/i.test(host) ? '; domain=.open-design.ai' : '';
     const secureAttr = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${MAGI2_MODAL_SEEN_COOKIE}=1; path=/${domainAttr}; SameSite=Lax${secureAttr}`;
+    document.cookie = `${MAGI2_MODAL_SEEN_COOKIE}=1; path=/; SameSite=Lax${secureAttr}`;
   } catch {
     // Ignore cookie write errors in restricted browser contexts.
   }
@@ -302,7 +300,7 @@ function resolveConsolePlanBase(consoleUrl?: string | null): URL {
 }
 
 /**
- * Build the direct Cloud Console plan URL (`https://open-design.ai/cloud/dashboard?billing=plan`)
+ * Build the direct subscription plan URL (self-hosted `<origin>/settings/subscription?billing=plan`)
  * carrying OpenMotion attribution + incoming marketing query parameters while stripping protocol control keys.
  */
 export function buildMagi2ConsolePlanUrl(
