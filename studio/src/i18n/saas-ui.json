@@ -95,7 +95,12 @@
     "No pending invitations.": "暂无待处理邀请。",
     "Revoke invitation": "撤销邀请",
     "Audit log": "审计日志",
-    "No audit entries.": "暂无审计记录。"
+    "No audit entries.": "暂无审计记录。",
+    "Self-hosted SaaS console": "自托管 SaaS 控制台",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "在一个页面中管理托管智能体运行、通知与工作区管理。",
+    "Current workspace": "当前工作区",
+    "Back to Studio": "返回 Studio",
+    "SaaS features are currently disabled.": "SaaS 功能当前未启用。"
   },
   "ja": {
     "Self-hosted workspace": "セルフホストワークスペース",
@@ -193,7 +198,12 @@
     "No pending invitations.": "保留中の招待はありません。",
     "Revoke invitation": "招待を取り消す",
     "Audit log": "監査ログ",
-    "No audit entries.": "監査エントリはありません。"
+    "No audit entries.": "監査エントリはありません。",
+    "Self-hosted SaaS console": "セルフホスト型 SaaS コンソール",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "ホスト型エージェントの実行、通知、ワークスペース管理を 1 か所で管理します。",
+    "Current workspace": "現在のワークスペース",
+    "Back to Studio": "Studio に戻る",
+    "SaaS features are currently disabled.": "SaaS 機能は現在無効です。"
   },
   "ko": {
     "Self-hosted workspace": "셀프 호스팅 워크스페이스",
@@ -291,7 +301,12 @@
     "No pending invitations.": "대기 중인 초대가 없습니다.",
     "Revoke invitation": "초대 취소",
     "Audit log": "감사 로그",
-    "No audit entries.": "감사 기록이 없습니다."
+    "No audit entries.": "감사 기록이 없습니다.",
+    "Self-hosted SaaS console": "셀프 호스팅 SaaS 콘솔",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "호스팅 에이전트 실행, 알림 및 워크스페이스 관리를 한곳에서 처리합니다.",
+    "Current workspace": "현재 워크스페이스",
+    "Back to Studio": "Studio로 돌아가기",
+    "SaaS features are currently disabled.": "SaaS 기능이 현재 비활성화되어 있습니다."
   },
   "de": {
     "Self-hosted workspace": "Selbstgehosteter Arbeitsbereich",
@@ -389,7 +404,12 @@
     "No pending invitations.": "Keine offenen Einladungen.",
     "Revoke invitation": "Einladung widerrufen",
     "Audit log": "Audit-Protokoll",
-    "No audit entries.": "Noch keine Audit-Einträge."
+    "No audit entries.": "Noch keine Audit-Einträge.",
+    "Self-hosted SaaS console": "Selbstgehostete SaaS-Konsole",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "Verwalten Sie gehostete Agent-Läufe, Benachrichtigungen und Arbeitsbereichsverwaltung an einem Ort.",
+    "Current workspace": "Aktueller Arbeitsbereich",
+    "Back to Studio": "Zurück zu Studio",
+    "SaaS features are currently disabled.": "SaaS-Funktionen sind derzeit deaktiviert."
   },
   "fr": {
     "Self-hosted workspace": "Espace de travail auto-hébergé",
@@ -487,7 +507,12 @@
     "No pending invitations.": "Aucune invitation en attente.",
     "Revoke invitation": "Révoquer l'invitation",
     "Audit log": "Journal d'audit",
-    "No audit entries.": "Aucune entrée d'audit."
+    "No audit entries.": "Aucune entrée d'audit.",
+    "Self-hosted SaaS console": "Console SaaS auto-hébergée",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "Gérez les exécutions de l'agent hébergé, les notifications et l'administration de l'espace de travail au même endroit.",
+    "Current workspace": "Espace de travail actuel",
+    "Back to Studio": "Retour à Studio",
+    "SaaS features are currently disabled.": "Les fonctionnalités SaaS sont actuellement désactivées."
   },
   "ru": {
     "Self-hosted workspace": "Самостоятельно размещённое рабочее пространство",
@@ -585,7 +610,12 @@
     "No pending invitations.": "Нет ожидающих приглашений.",
     "Revoke invitation": "Отозвать приглашение",
     "Audit log": "Журнал аудита",
-    "No audit entries.": "Записей аудита пока нет."
+    "No audit entries.": "Записей аудита пока нет.",
+    "Self-hosted SaaS console": "Консоль самостоятельного SaaS",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "Управляйте запусками хостингового агента, уведомлениями и администрированием рабочего пространства в одном месте.",
+    "Current workspace": "Текущее рабочее пространство",
+    "Back to Studio": "Назад в Studio",
+    "SaaS features are currently disabled.": "Функции SaaS сейчас отключены."
   },
   "es": {
     "Self-hosted workspace": "Espacio de trabajo autoalojado",
@@ -683,7 +713,12 @@
     "No pending invitations.": "No hay invitaciones pendientes.",
     "Revoke invitation": "Revocar invitación",
     "Audit log": "Registro de auditoría",
-    "No audit entries.": "No hay entradas de auditoría."
+    "No audit entries.": "No hay entradas de auditoría.",
+    "Self-hosted SaaS console": "Consola SaaS autoalojada",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "Administra ejecuciones del agente alojado, notificaciones y la administración del espacio de trabajo en un solo lugar.",
+    "Current workspace": "Espacio de trabajo actual",
+    "Back to Studio": "Volver a Studio",
+    "SaaS features are currently disabled.": "Las funciones de SaaS están desactivadas actualmente."
   },
   "pt-BR": {
     "Self-hosted workspace": "Workspace auto-hospedado",
@@ -781,7 +816,12 @@
     "No pending invitations.": "Não há convites pendentes.",
     "Revoke invitation": "Revogar convite",
     "Audit log": "Registro de auditoria",
-    "No audit entries.": "Nenhum registro de auditoria."
+    "No audit entries.": "Nenhum registro de auditoria.",
+    "Self-hosted SaaS console": "Console SaaS auto-hospedado",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "Gerencie execuções do agente hospedado, notificações e a administração do espaço de trabalho em um só lugar.",
+    "Current workspace": "Espaço de trabalho atual",
+    "Back to Studio": "Voltar ao Studio",
+    "SaaS features are currently disabled.": "Os recursos de SaaS estão desativados no momento."
   },
   "it": {
     "Self-hosted workspace": "Workspace self-hosted",
@@ -879,7 +919,12 @@
     "No pending invitations.": "Nessun invito in sospeso.",
     "Revoke invitation": "Revoca l'invito",
     "Audit log": "Registro di audit",
-    "No audit entries.": "Nessuna voce di audit."
+    "No audit entries.": "Nessuna voce di audit.",
+    "Self-hosted SaaS console": "Console SaaS self-hosted",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "Gestisci esecuzioni dell'agente ospitato, notifiche e amministrazione dello spazio di lavoro in un unico posto.",
+    "Current workspace": "Spazio di lavoro attuale",
+    "Back to Studio": "Torna a Studio",
+    "SaaS features are currently disabled.": "Le funzionalità SaaS sono attualmente disabilitate."
   },
   "tr": {
     "Self-hosted workspace": "Kendi barındırılan çalışma alanı",
@@ -977,6 +1022,11 @@
     "No pending invitations.": "Bekleyen davet yok.",
     "Revoke invitation": "Daveti iptal et",
     "Audit log": "Denetim kaydı",
-    "No audit entries.": "Henüz denetim kaydı yok."
+    "No audit entries.": "Henüz denetim kaydı yok.",
+    "Self-hosted SaaS console": "Kendi barındırdığınız SaaS konsolu",
+    "Manage hosted agent runs, notifications and workspace administration from one place.": "Barındırılan ajan çalıştırmalarını, bildirimleri ve çalışma alanı yönetimini tek bir yerden yönetin.",
+    "Current workspace": "Geçerli çalışma alanı",
+    "Back to Studio": "Studio'ya dön",
+    "SaaS features are currently disabled.": "SaaS özellikleri şu anda devre dışı."
   }
 }

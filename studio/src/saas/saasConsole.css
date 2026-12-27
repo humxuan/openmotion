@@ -1,0 +1,179 @@
+.om-saas-console {
+  width: min(1120px, 100%);
+  margin: 0 auto;
+  padding: var(--motion-space-24);
+  display: grid;
+  gap: var(--motion-space-16);
+  align-content: start;
+  text-align: left;
+  color: var(--motion-text);
+  box-sizing: border-box;
+}
+
+.om-saas-console .om-card {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.om-saas-hero {
+  display: grid;
+  gap: var(--motion-space-16);
+}
+
+.om-saas-hero-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--motion-space-16);
+  flex-wrap: wrap;
+}
+
+.om-saas-hero-copy {
+  display: grid;
+  gap: var(--motion-space-6);
+  max-width: 68ch;
+  min-width: 0;
+}
+
+.om-saas-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--motion-control);
+  padding: var(--motion-space-6) var(--motion-space-12);
+  border: 1px solid var(--motion-border-subtle);
+  border-radius: var(--motion-radius-md);
+  color: var(--motion-text);
+  background: var(--motion-panel);
+  text-decoration: none;
+  font-size: var(--motion-text-sm);
+  white-space: nowrap;
+}
+
+.om-saas-back:hover {
+  background: var(--motion-hover);
+  border-color: var(--motion-border);
+}
+
+.om-saas-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--motion-space-12);
+}
+
+.om-saas-stat {
+  display: grid;
+  gap: var(--motion-space-4);
+  align-content: start;
+  min-width: 0;
+  padding: var(--motion-space-12);
+  border: 1px solid var(--motion-border-subtle);
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-panel);
+}
+
+.om-saas-stat strong {
+  color: var(--motion-strong);
+  font-size: var(--motion-text-md);
+  overflow-wrap: anywhere;
+}
+
+.om-saas-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: var(--motion-space-16);
+  align-items: start;
+}
+
+.om-saas-grid > * {
+  min-width: 0;
+}
+
+.om-saas-console .om-card-stack {
+  justify-items: stretch;
+}
+
+.om-saas-console .om-card-stack > .om-card {
+  width: 100%;
+}
+
+.om-saas-console .om-settings-row {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--motion-space-8);
+}
+
+.om-saas-console .om-field {
+  display: grid;
+  gap: var(--motion-space-6);
+  align-items: start;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--motion-muted);
+  font-size: var(--motion-text-sm);
+}
+
+.om-saas-console .om-field:has(input):not(:has(textarea)) {
+  height: auto;
+  padding-block: 0;
+}
+
+.om-saas-console .om-field input,
+.om-saas-console .om-field textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--motion-control);
+  padding: var(--motion-space-8) var(--motion-space-12);
+  border: 1px solid var(--motion-border);
+  border-radius: var(--motion-radius-md);
+  background: var(--motion-panel);
+  color: var(--motion-text);
+  font-size: var(--motion-text-md);
+}
+
+.om-saas-console .om-field textarea {
+  min-height: 104px;
+  padding: var(--motion-space-10) var(--motion-space-12);
+  line-height: 1.6;
+}
+
+.om-saas-console .om-field input:focus,
+.om-saas-console .om-field textarea:focus {
+  border-color: var(--motion-focus);
+}
+
+.om-saas-console .om-field input::placeholder {
+  color: var(--motion-placeholder);
+}
+
+.om-saas-console .om-field:focus-within {
+  border-color: transparent;
+}
+
+.om-saas-console ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 900px) {
+  .om-saas-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .om-saas-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .om-saas-console {
+    padding: var(--motion-space-16);
+  }
+}
