@@ -35,6 +35,8 @@ import type { RenderExportJobName, RenderExportPayloadMap } from '../contracts/j
 import type { StoragePort } from '../contracts/storage.ts';
 import type { Database } from '../db/client.ts';
 import type { BillingService } from '../billing/service.ts';
+import type { AiLabelRecord } from '../compliance/ai-label.ts';
+import type { AiLabelingService } from '../compliance/service.ts';
 import { asUpdate } from '../db/helpers.ts';
 import { jobs } from '../db/schema/jobs.ts';
 import { projectFiles, projectVersionFiles } from '../db/schema/project-files.ts';
@@ -205,6 +207,8 @@ export function selectReferencedMediaCandidates(
 
 export interface RenderExportDeps {
   readonly billing?: BillingService;
+  /** S6: explicit watermark + implicit metadata labeling for rendered exports. */
+  readonly aiLabeling?: AiLabelingService;
   readonly scratchLimitBytes?: number;
   readonly scratchEnforce?: boolean;
   readonly executionAdapter?: RenderExecutionAdapter;
@@ -1232,17 +1236,35 @@ export async function processExportRenderJob(
     failureCode = 'EXPORT_UPLOAD_FAILED';
     await checkpointStage('uploading', 94);
 
-    const outputStat = await stat(outputFilePath);
-    const outputSha256 = verificationReport?.sha256 ?? (await computeFileSha256(outputFilePath));
-    const outputKey = isolated ? isolatedRenderExportKey(workspaceId, jobId, claimToken, `artifact.${format}`) : exportKey(workspaceId, jobId, safeOutputName);
+    const preLabelSha256 = verificationReport?.sha256 ?? (await computeFileSha256(outputFilePath));
+    const preLabelStat = await stat(outputFilePath);
     const mimeType = mimeTypeForExportFormat(format);
-
     if (isolated) {
       const artifact = isolatedCompletion?.artifacts[0];
-      if (!artifact || artifact.sha256 !== outputSha256 || artifact.bytes !== outputStat.size) {
+      if (!artifact || artifact.sha256 !== preLabelSha256 || artifact.bytes !== preLabelStat.size) {
         throw new Error('Verified artifact changed before upload');
       }
     }
+    let aiLabelRecord: AiLabelRecord | undefined;
+    if (deps.aiLabeling?.enabled) {
+      try {
+        const labeled = await deps.aiLabeling.labelExportFile({
+          filePath: outputFilePath,
+          format,
+          mimeType,
+          produceId: jobId,
+        });
+        if (labeled) aiLabelRecord = labeled.record;
+      } catch (error) {
+        deps.logger.warn('Failed to apply AI content label to export', {
+          jobId,
+          error: error instanceof Error ? error.message.slice(0, 160) : String(error),
+        });
+      }
+    }
+    const outputStat = await stat(outputFilePath);
+    const outputSha256 = aiLabelRecord ? await computeFileSha256(outputFilePath) : preLabelSha256;
+    const outputKey = isolated ? isolatedRenderExportKey(workspaceId, jobId, claimToken, `artifact.${format}`) : exportKey(workspaceId, jobId, safeOutputName);
     await deps.storage.putObject(outputKey, createReadStream(outputFilePath), mimeType, outputStat.size, isolatedSignal);
     uploadedOutputKey = outputKey;
     if (isolated) await checkpointStage('uploading', 94);
@@ -1258,6 +1280,7 @@ export async function processExportRenderJob(
       sha256: outputSha256,
       durationMs,
       ...(verificationReport ? { verification: verificationReport } : {}),
+      ...(aiLabelRecord ? { aiLabel: aiLabelRecord } : {}),
     };
 
     const finishNow = new Date();
@@ -1326,6 +1349,16 @@ export async function processExportRenderJob(
     }
 
     if (isolated) isolatedCommitted = true;
+    if (aiLabelRecord && deps.aiLabeling) {
+      try {
+        await deps.aiLabeling.recordLabel({ workspaceId, targetType: 'export', targetId: jobId, record: aiLabelRecord });
+      } catch (error) {
+        deps.logger.warn('Failed to persist export AI content label', {
+          jobId,
+          error: error instanceof Error ? error.message.slice(0, 160) : String(error),
+        });
+      }
+    }
     await publishProgress('completed', 'completed', 100, { resultJson });
     await emitExportTerminalTelemetry({
       jobState: 'completed',

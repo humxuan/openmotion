@@ -45,6 +45,7 @@ import {
   workspaceBlobKey,
 } from '../infra/storage.ts';
 import { loadProjectOrThrow } from './project-files-service.ts';
+import type { ModerationService } from '../moderation/service.ts';
 import {
   commitProjectVersionAndHistory,
   resolveProjectHistoryActor,
@@ -67,6 +68,7 @@ export interface AssetLibraryServiceDeps {
   readonly eventBus?: Pick<RedisEventBus, 'publish'>;
   readonly presignPutTtlSec?: number;
   readonly presignGetTtlSec?: number;
+  readonly moderation?: Pick<ModerationService, 'assertAssetAllowed'>;
 }
 
 export interface CreateUploadTicketInput {
@@ -359,6 +361,7 @@ export class AssetLibraryService {
   private readonly eventBus?: Pick<RedisEventBus, 'publish'>;
   private readonly presignPutTtlSec: number;
   private readonly presignGetTtlSec: number;
+  private readonly moderation?: Pick<ModerationService, 'assertAssetAllowed'>;
 
   constructor(deps: AssetLibraryServiceDeps) {
     this.db = deps.db;
@@ -367,6 +370,7 @@ export class AssetLibraryService {
     this.eventBus = deps.eventBus;
     this.presignPutTtlSec = deps.presignPutTtlSec ?? DEFAULT_UPLOAD_TICKET_TTL_SEC;
     this.presignGetTtlSec = deps.presignGetTtlSec ?? DEFAULT_PRESIGN_GET_TTL_SEC;
+    this.moderation = deps.moderation;
   }
 
   /**
@@ -1907,6 +1911,9 @@ export class AssetLibraryService {
       throw new CloudError('ASSET_VERSION_UNAVAILABLE', 'Asset is in trash', { status: 404 });
     }
 
+    if (this.moderation) {
+      await this.moderation.assertAssetAllowed(ctx.workspaceId, reference.assetId, 'download');
+    }
     const s3Key = workspaceBlobKey(ctx.workspaceId, row.sha256);
     assertTenantScopedKey(ctx.workspaceId, s3Key);
 

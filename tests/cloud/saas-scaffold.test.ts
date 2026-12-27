@@ -50,6 +50,11 @@ test('SaaS flags default off and merge into the application config', () => {
     CREDIT_PLAN_GRANT_ROLLOVER: false,
     SMTP_SECURE: true,
     SMTP_REQUIRE_TLS: true,
+    AI_CONTENT_LABELING_ENABLED: true,
+    AI_LABEL_VIDEO_WATERMARK: true,
+    MODERATION_ENABLED: false,
+    MODERATION_FAIL_CLOSED: true,
+    OBSERVABILITY_METRICS_ENABLED: false,
   });
   assert.equal(defaults.SITE_NAME, undefined);
   assert.equal(defaults.SITE_ORIGIN, undefined);

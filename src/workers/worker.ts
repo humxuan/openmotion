@@ -16,6 +16,9 @@ import type { StoragePort } from '../contracts/storage.ts';
 import { createDbHandle, type Database } from '../db/client.ts';
 import { createBillingServiceForDb } from '../billing/runtime.ts';
 import type { BillingService } from '../billing/service.ts';
+import { AiLabelingService, aiLabelingConfigFromAppConfig } from '../compliance/service.ts';
+import { createPostgresComplianceStore } from '../compliance/pg-store.ts';
+import { createModerationServiceForDb, type ModerationService } from '../moderation/service.ts';
 import type { AppConfig } from '../infra/config.ts';
 import { startTempMetrics, sweepMediaTempDirs } from '../infra/temp-storage.ts';
 import { createLogger, type Logger } from '../infra/logger.ts';
@@ -62,6 +65,8 @@ export interface StartWorkerRuntimeOptions {
   readonly workerId?: string;
   readonly modelGateway?: PlatformModelGateway;
   readonly billing?: BillingService;
+  readonly aiLabeling?: AiLabelingService;
+  readonly moderation?: ModerationService;
   readonly cloudTracking?: CloudTrackingHandle;
   readonly shutdownCoordinator?: ShutdownCoordinator;
   readonly installSignals?: boolean;
@@ -154,6 +159,8 @@ export interface MediaWorkerDeps {
   readonly cloudTracking?: CloudTrackingHandle;
   readonly shutdown: ShutdownCoordinator;
   readonly billing?: BillingService;
+  readonly aiLabeling?: AiLabelingService;
+  readonly moderation?: ModerationService;
 }
 
 /**
@@ -163,7 +170,7 @@ export interface MediaWorkerDeps {
  * - `blob-gc` (`concurrency = 1`, repeatable schedulers)
  */
 export async function startMediaWorker(deps: MediaWorkerDeps): Promise<Worker[]> {
-  const { config, db, storage, eventBus, queues, logger, workerId, modelGateway, cloudTracking, shutdown } = deps;
+  const { config, db, storage, eventBus, queues, logger, workerId, modelGateway, cloudTracking, shutdown, aiLabeling, moderation } = deps;
   const concurrency = config.MEDIA_CONCURRENCY;
 
   const ingestConn = createRedisClient(config.REDIS_URL, 'bullmq');
@@ -210,6 +217,8 @@ export async function startMediaWorker(deps: MediaWorkerDeps): Promise<Worker[]>
           workerId,
           gateway: modelGateway,
           cloudTracking,
+          ...(aiLabeling ? { aiLabeling } : {}),
+          ...(moderation ? { moderation } : {}),
         },
         name,
         validated,
@@ -289,6 +298,7 @@ export interface RenderWorkerDeps {
   readonly workerId: string;
   readonly cloudTracking?: CloudTrackingHandle;
   readonly billing?: BillingService;
+  readonly aiLabeling?: AiLabelingService;
   readonly shutdown: ShutdownCoordinator;
 }
 
@@ -337,7 +347,7 @@ export async function startRenderWorker(deps: RenderWorkerDeps): Promise<{
   workers: Worker[];
   heartbeat: RenderHealthHeartbeatHandle;
 }> {
-  const { config, db, storage, eventBus, queues, logger, workerId, cloudTracking, shutdown, billing } = deps;
+  const { config, db, storage, eventBus, queues, logger, workerId, cloudTracking, shutdown, billing, aiLabeling } = deps;
   const concurrency = config.RENDER_CONCURRENCY;
   const isolated = config.RENDER_EXECUTION_MODE === 'isolated-fixtures';
   const fixtures = parseRenderFixtures(config.RENDER_FIXTURE_INPUTS);
@@ -397,6 +407,7 @@ export async function startRenderWorker(deps: RenderWorkerDeps): Promise<{
             workerId,
             cloudTracking,
             ...(billing ? { billing } : {}),
+            ...(aiLabeling ? { aiLabeling } : {}),
             concurrency,
             scratchLimitBytes: config.RENDER_SCRATCH_LIMIT_BYTES,
             scratchEnforce: config.RENDER_SCRATCH_ENFORCE,
@@ -543,6 +554,15 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
     shutdown.installSignalHandlers(options.onShutdownComplete);
   }
 
+  const complianceStore = options.aiLabeling || options.moderation || config.AI_CONTENT_LABELING_ENABLED || config.MODERATION_ENABLED
+    ? createPostgresComplianceStore(dbHandle.db)
+    : undefined;
+  const aiLabeling = options.aiLabeling ?? (config.AI_CONTENT_LABELING_ENABLED && complianceStore
+    ? new AiLabelingService({ config: aiLabelingConfigFromAppConfig(config), store: complianceStore })
+    : undefined);
+  const moderation = options.moderation ?? (config.MODERATION_ENABLED
+    ? createModerationServiceForDb(dbHandle.db, config)
+    : undefined);
   let workers: Worker[] = [];
   try {
     shutdown.register('temp-metrics', startTempMetrics(logger, config.TMP_METRICS_PORT, os.tmpdir(), role).close);
@@ -560,6 +580,8 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
         modelGateway: gateway,
         cloudTracking,
         shutdown,
+        ...(aiLabeling ? { aiLabeling } : {}),
+        ...(moderation ? { moderation } : {}),
       });
     } else {
       const billing = options.billing ?? (config.SAAS_BILLING_ENABLED ? createBillingServiceForDb(dbHandle.db, config) : undefined);
@@ -574,6 +596,7 @@ export async function startWorkerRuntime(options: StartWorkerRuntimeOptions): Pr
         cloudTracking,
         shutdown,
         ...(billing ? { billing } : {}),
+        ...(aiLabeling ? { aiLabeling } : {}),
       });
       workers = started.workers;
     }

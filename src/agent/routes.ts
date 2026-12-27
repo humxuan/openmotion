@@ -5,8 +5,10 @@ import { CloudError, isCloudError } from '../contracts/errors.ts';
 import type { AppConfig } from '../infra/config.ts';
 import type { McpToolDispatcher } from '../mcp/tool-dispatcher.ts';
 import type { BillingService } from '../billing/service.ts';
+import type { ModerationService } from '../moderation/service.ts';
 import { isBillingError } from '../billing/errors.ts';
 import { validatePublicImportUrl } from '../services/asset-library-service.ts';
+import { requireCaptcha } from '../security/captcha.ts';
 import { AgentError, isAgentError } from './errors.ts';
 import type { AgentRunQueue } from './queue.ts';
 import { isSafeSkillName } from './skills.ts';
@@ -21,6 +23,8 @@ export interface AgentRoutesDeps {
   readonly events: AgentEventStore;
   readonly queue?: AgentRunQueue;
   readonly billing?: BillingService;
+  readonly moderation?: Pick<ModerationService, 'assertTextAllowed'>;
+  readonly captcha?: import('../security/captcha.ts').CaptchaService;
   readonly verifyProject?: (workspaceId: string, projectId: string) => Promise<boolean>;
   readonly streamPollMs?: number;
   readonly now?: () => Date;
@@ -114,6 +118,15 @@ export function createAgentRoutes(deps: AgentRoutesDeps): Hono<AuthEnv> {
       const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
       if (!prompt || prompt.length > 20_000) {
         throw new AgentError('agent_invalid_argument', 'prompt is required (1-20000 characters).', 400);
+      }
+      await requireCaptcha(deps.captcha, c.req.raw.headers, body, c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? null);
+      if (deps.moderation) {
+        await deps.moderation.assertTextAllowed({
+          workspaceId: auth.workspaceId,
+          text: prompt,
+          targetType: 'agent_run',
+          userId: auth.userId,
+        });
       }
       let projectId: string | null = null;
       if (body.projectId !== undefined && body.projectId !== null && body.projectId !== '') {

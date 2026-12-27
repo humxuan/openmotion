@@ -20,6 +20,9 @@ import { asInsert, asUpdate } from '../db/helpers.ts';
 import { assets, assetVersions, type AssetModality } from '../db/schema/blobs-assets.ts';
 import { jobs } from '../db/schema/jobs.ts';
 import { removeWorkDir } from '../infra/temp-storage.ts';
+import type { AiLabelRecord } from '../compliance/ai-label.ts';
+import type { AiLabelingService } from '../compliance/service.ts';
+import type { ModerationService } from '../moderation/service.ts';
 import type { Logger } from '../infra/logger.ts';
 import { cancelChannel, jobChannel, type RedisEventBus } from '../infra/redis.ts';
 import { thumbnailKey, workspaceBlobKey } from '../infra/storage.ts';
@@ -124,6 +127,10 @@ export interface MediaGenerateDeps {
   readonly workerId: string;
   readonly gateway: PlatformModelGateway;
   readonly cloudTracking?: CloudTrackingHandle;
+  /** S6: AI content labeling for generated assets. */
+  readonly aiLabeling?: AiLabelingService;
+  /** S6: media moderation review after generation. */
+  readonly moderation?: ModerationService;
   readonly pollIntervalMs?: number;
   readonly maxPollMs?: number;
   readonly tmpBaseDir?: string;
@@ -715,6 +722,7 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
       probed: ProbedMediaInfo;
       metadata: BlobMetadata;
       thumbnailKey?: string;
+      aiLabel?: AiLabelRecord;
     }> = [];
 
     const probeFn = deps.probeMedia ?? defaultProbeGeneratedMedia;
@@ -729,8 +737,23 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
       await writeGatewayOutputToFile(deps.gateway, callCtx, output, localPath);
       const probed = await probeFn(localPath, spec.modality);
       const normalized = await normalizeSdrPngFileIfApplicable(localPath, probed.mimeType);
-      const bytes = await readFile(localPath);
-      const sha256 = normalized.sha256;
+      let bytes: Buffer = await readFile(localPath);
+      let sha256 = normalized.sha256;
+      let aiLabel: AiLabelRecord | undefined;
+      if (deps.aiLabeling?.enabled) {
+        const labeled = await deps.aiLabeling.labelBuffer({
+          bytes,
+          mimeType: probed.mimeType,
+          produceId: jobId,
+          visibleWatermark: true,
+        });
+        if (labeled) {
+          bytes = labeled.bytes;
+          aiLabel = labeled.record;
+          sha256 = createHash('sha256').update(bytes).digest('hex');
+          await writeFile(localPath, bytes);
+        }
+      }
       const blobKey = workspaceBlobKey(workspaceId, sha256);
 
       let thumbKey: string | undefined;
@@ -755,8 +778,10 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
           ...(probed.fps !== undefined ? { fps: probed.fps } : {}),
           ...(probed.codec ? { codec: probed.codec } : {}),
           ...(normalized.normalized ? { sdrNormalized: true } : {}),
+          ...(aiLabel ? { aiGenerated: true, aiLabel: aiLabel as unknown as Record<string, unknown> } : {}),
         },
         thumbnailKey: thumbKey,
+        ...(aiLabel ? { aiLabel } : {}),
       });
     }
 
@@ -934,6 +959,45 @@ export async function processMediaGenerateJob<K extends MediaGenerateJobName>(
       emitMediaResult('cancelled', 0);
       await releaseBilling('cancelled');
       return { jobId, state: 'cancelled' };
+    }
+
+    // S6: persist AI-label records and run media moderation after assets are committed.
+    for (const [index, asset] of committedResult.libraryAssets.entries()) {
+      const item = preparedOutputs[index];
+      if (!item) continue;
+      if (item.aiLabel && deps.aiLabeling) {
+        try {
+          await deps.aiLabeling.recordLabel({
+            workspaceId,
+            targetType: 'asset',
+            targetId: asset.assetId,
+            record: item.aiLabel,
+          });
+        } catch (error) {
+          deps.logger.warn?.('Failed to persist AI content label', {
+            jobId, assetId: asset.assetId,
+            reason: error instanceof Error ? error.message.slice(0, 160) : 'error',
+          });
+        }
+      }
+      if (deps.moderation) {
+        try {
+          await deps.moderation.reviewMedia({
+            workspaceId,
+            targetType: 'asset',
+            targetId: asset.assetId,
+            bytes: item.bytes,
+            mimeType: item.probed.mimeType,
+            filename: `media.${item.probed.extension}`,
+            modality: item.probed.modality,
+          });
+        } catch (error) {
+          deps.logger.warn?.('Generated media moderation review failed', {
+            jobId, assetId: asset.assetId,
+            reason: error instanceof Error ? error.message.slice(0, 160) : 'error',
+          });
+        }
+      }
     }
 
     const finalPayload = {

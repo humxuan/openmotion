@@ -25,7 +25,8 @@ export function createWorkspaceStatusGate(admin: Pick<AdminService, 'getWorkspac
       || path === '/motion-api/billing/orders'
     );
     const notificationsAllowed = path === '/motion-api/notifications' || path.startsWith('/motion-api/notifications/');
-    if (readOnlyAllowed || notificationsAllowed) return next();
+    const privacyAllowed = (method === 'GET' || method === 'POST') && path.startsWith('/motion-api/privacy/');
+    if (readOnlyAllowed || notificationsAllowed || privacyAllowed) return next();
     return c.json(
       {
         code: 'WORKSPACE_SUSPENDED',

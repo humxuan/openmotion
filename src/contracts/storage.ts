@@ -68,6 +68,9 @@ export interface BlobMetadata {
   sdrNormalized?: boolean;
   thumbnailReady?: boolean;
   sprite?: VideoSpriteMetadata;
+  /** S6: generated/exported content carries an AI content label. */
+  aiGenerated?: boolean;
+  aiLabel?: Record<string, unknown>;
 }
 
 export interface HeadObjectResult {

@@ -15,6 +15,7 @@ import type { JobCancelEvent, JobProgressEvent, ProjectEvent } from '../contract
 import type { JobState } from '../contracts/jobs.ts';
 import type { StoragePort } from '../contracts/storage.ts';
 import { freezeProjectSnapshot } from './project-snapshot.ts';
+import type { ModerationService } from '../moderation/service.ts';
 import type { Database } from '../db/client.ts';
 import { asInsert, asUpdate } from '../db/helpers.ts';
 import { jobs } from '../db/schema/jobs.ts';
@@ -38,6 +39,7 @@ export interface ExportServiceDeps {
   readonly eventBus: Pick<RedisEventBus, 'publish' | 'subscribe'>;
   readonly presignGetTtlSec?: number;
   readonly cloudTracking?: CloudTrackingHandle;
+  readonly moderation?: Pick<ModerationService, 'assertProjectAllowed'>;
 }
 
 export interface StartExportOptions {
@@ -192,6 +194,7 @@ export class ExportService {
   private readonly eventBus: Pick<RedisEventBus, 'publish' | 'subscribe'>;
   private readonly presignGetTtlSec: number;
   private readonly cloudTracking?: CloudTrackingHandle;
+  private readonly moderation?: Pick<ModerationService, 'assertProjectAllowed'>;
 
   constructor(deps: ExportServiceDeps) {
     this.db = deps.db;
@@ -200,6 +203,7 @@ export class ExportService {
     this.eventBus = deps.eventBus;
     this.presignGetTtlSec = deps.presignGetTtlSec ?? DEFAULT_EXPORT_PRESIGN_TTL_SEC;
     this.cloudTracking = deps.cloudTracking;
+    this.moderation = deps.moderation;
   }
 
   /**
@@ -216,6 +220,9 @@ export class ExportService {
   ): Promise<StartExportResult> {
     if (!isUuid(projectId)) {
       throw new CloudError('PROJECT_NOT_FOUND', 'projectId must be a valid UUID', { status: 404 });
+    }
+    if (this.moderation) {
+      await this.moderation.assertProjectAllowed(ctx.workspaceId, projectId, 'export');
     }
     if (opts.expectedRevision !== undefined && !isSha256Hex(opts.expectedRevision)) {
       throw new CloudError('INVALID_ARGUMENT', 'expectedRevision must be a 64-character sha256 hex digest', {
@@ -827,6 +834,9 @@ export class ExportService {
     const job = await this.getExport(ctx, jobId);
     if (job.state !== 'completed' || !job.s3Key || !job.sizeBytes || !job.sha256) {
       throw new CloudError('EXPORT_NOT_FOUND', 'Export output artifact is not available yet', { status: 404 });
+    }
+    if (this.moderation && job.projectId) {
+      await this.moderation.assertProjectAllowed(ctx.workspaceId, job.projectId, 'download');
     }
     assertTenantScopedKey(ctx.workspaceId, job.s3Key);
     return {

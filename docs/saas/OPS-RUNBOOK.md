@@ -105,7 +105,7 @@
 - 设置 `MAIL_PROVIDER=noop` 可离线验证流程（`NoopMailer` 不连网）。
 - 单元测试用进程内假 SMTP 服务器验证 EHLO/AUTH PLAIN/AUTH LOGIN/MAIL/RCPT/DATA/QUIT 与 TLS 强制策略，无需外网。
 
-## 3. 验收清单（本批次）
+## 3. 验收清单（S6 管理后台与通知）
 
 - [x] 管理员在 Studio `/saas` 管理面板查看租户、封禁/解封、调整积分、退款、查看审计与邀请成员。
 - [x] 封禁租户后生成/导出等写操作返回 `403 WORKSPACE_SUSPENDED`，只读账户与通知仍可用；解封恢复。
@@ -126,6 +126,32 @@ node --experimental-strip-types --test tests/cloud/saas-notifications.test.ts te
 node --env-file=.env.local --experimental-strip-types src/db/migrate.ts
 ```
 
-## 4. 尚未包含在本批次的 S6 项
+## 4. 内容安全、AI 标识、验证码与隐私请求
 
-以下仍待后续迭代：内容安全审核接入与违规标记、AI 生成内容显式水印+隐式元数据、Prometheus/Grafana/Loki/Sentry 可观测性栈与告警通道、备份 RPO≤24h/RTO≤4h 季度演练脚本、等保/PIPIA/数据出境/未成年人保护等合规材料与举报入口、验证码风控。
+详见 `docs/saas/COMPLIANCE.md`，此处仅列关键操作：
+
+- 内容安全：`MODERATION_ENABLED=true`，配置 `MODERATION_BLOCKED_TERMS`（规则模式）或 `MODERATION_PROVIDER=http` + `MODERATION_HTTP_URL/TOKEN`（HTTP 网关返回 `{flagged,categories}`）。命中生成/Agent 提示词在扣费前拒绝（`CONTENT_BLOCKED` / `content_policy_rejected`）；生成媒体在入库后标记；被标记项目禁止导出、下载与预览令牌签发，被标记资产禁止下载；举报入口 `POST /motion-api/moderation/reports`；管理审核在 `/admin/moderation/flags|reports`。
+- AI 标识：默认开启（`AI_CONTENT_LABELING_ENABLED=true`）；图片/导出加右下角可见 `AI生成` 水印并写入 PNG iTXt / JPEG XMP+COM / WebP XMP / MP4 udta 的 `AIGC` 元数据；视频可见水印在 ffmpeg 可用时由 drawtext 叠加，否则至少写入 MP4 元数据。查询：`GET /motion-api/compliance/ai-label?targetType=export&targetId=<jobId>`。
+- 验证码：`CAPTCHA_PROVIDER=turnstile|geetest` 后，积分/订阅下单、订阅变更与 Agent 创建需携带 `X-Captcha-Token`（或 body `captchaToken`），失败返回 `400 CAPTCHA_REQUIRED`。
+- 隐私请求：用户 `POST /motion-api/privacy/requests`（`export`/`delete`）；管理员 `/motion-api/admin/privacy/requests` 更新处理状态并记录 `resolutionNote`；实际导出/删除执行按 `COMPLIANCE.md` SOP 操作并留存记录。
+
+## 5. 可观测性与告警
+
+见 `deploy/observability/README.md`：
+
+- `OBSERVABILITY_METRICS_ENABLED=true` + `OBSERVABILITY_METRICS_TOKEN=<token>` 后，Prometheus 以 Bearer 抓取 `GET /metrics`（无需登录，独立于业务鉴权）。
+- 告警评估每 `OBSERVABILITY_ALERT_INTERVAL_MS`（默认 60s）执行，阈值见 `OBS_ALERT_*`；首次触发写入 `audit_logs`（`alert.<rule>`）并 POST 到 `OBSERVABILITY_ALERT_WEBHOOK_URL`；恢复写入 `alert.<rule>.resolved`。平台管理员可 `POST /motion-api/admin/observability/evaluate` 立即评估。
+- 日志：JSON stdout 交给 Promtail/Loki（`deploy/observability/promtail.yml`），保留 ≥180 天；建议在 Loki 配置禁止删除/篡改策略。
+- Sentry：配置 `SENTRY_DSN` 后 API 未捕获异常以 Envelope 上报；`SENTRY_ENVIRONMENT`/`SENTRY_RELEASE` 沿用既有变量。
+
+## 6. 备份与恢复演练
+
+- 每日备份：`DATABASE_URL=... BACKUP_DIR=/var/backups/openmotion BACKUP_S3_URI=s3://bucket/om-backups scripts/ops/pg-backup.sh`（cron 每日执行；建议同时开启 PostgreSQL WAL 归档/PITR 将 RPO 降到 ≤15 分钟）。对象存储开启版本化/跨区复制。
+- 季度恢复演练：准备隔离数据库后执行
+  `BACKUP_FILE=/var/backups/openmotion/openmotion-*.dump TARGET_DATABASE_URL=postgres://... scripts/ops/restore-drill.sh`
+  脚本校验 SHA-256、执行 `pg_restore`、验证账本余额==流水汇总（`billing_accounts.balance == sum(credit_ledger.delta)`）并输出耗时与工作区/订单/审计行数；要求 RTO ≤ 4h，输出 JSON 归档至少 3 年。
+- 恢复后抽查：登录 dev/测试租户验证项目文件、导出产物、订阅/积分余额与订单状态；对账差异与支付回调事件可重放。
+
+## 7. 尚未包含 / 运营待办
+
+S6 代码与配置项已落地（管理后台、通知邮件、内容安全、AI 标识、可观测性、备份脚本、数据请求入口）。仍需运营/法务在部署环境完成：真实内容安全服务/词表配置；真实 SMTP 与 SPF/DKIM/DMARC 联调；Grafana/Loki/Prometheus/Sentry 实例部署与告警接收人；等保 2.0 定级备案与测评；PIPIA/数据出境结论；未成年人保护流程；季度恢复演练执行与记录留存；图形验证码/渠道风控账号配置。

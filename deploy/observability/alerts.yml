@@ -1,0 +1,74 @@
+groups:
+  - name: openmotion-ops
+    rules:
+      - alert: OpenMotionRenderFailureRateHigh
+        expr: openmotion_render_jobs_window >= 5 and openmotion_render_failure_rate > 0.3
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Render failure rate above 30%
+          description: 'Render failures {{ $value | humanizePercentage }} in the last window.'
+
+      - alert: OpenMotionProviderErrorRateHigh
+        expr: openmotion_provider_jobs_window >= 5 and openmotion_provider_error_rate > 0.3
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Model provider job error rate above 30%
+          description: 'Provider errors {{ $value | humanizePercentage }}.'
+
+      - alert: OpenMotionQueueBacklog
+        expr: openmotion_queue_backlog > 100
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Job queue backlog above threshold
+          description: 'Queue backlog is {{ $value }}.'
+
+      - alert: OpenMotionPaymentAnomaly
+        expr: openmotion_payment_anomalies >= 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Risk-flagged payment orders need review
+          description: '{{ $value }} risk-flagged payment order(s).'
+
+      - alert: OpenMotionReconcileDiff
+        expr: openmotion_reconcile_unresolved_diffs >= 1
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: Unresolved payment reconciliation diffs
+          description: '{{ $value }} unresolved reconciliation diff(s).'
+
+      - alert: OpenMotionStaleUsageHolds
+        expr: openmotion_stale_usage_holds >= 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Expired usage holds still active
+          description: '{{ $value }} expired usage hold(s) still active.'
+
+      - alert: OpenMotionOutboxFailed
+        expr: openmotion_outbox_failed >= 1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Notification emails permanently failed
+          description: '{{ $value }} failed outbox email(s) in the last 24h.'
+
+      - alert: OpenMotionHttp5xx
+        expr: sum(rate(openmotion_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(openmotion_http_requests_total[5m])), 0.001) > 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: API 5xx error ratio above 5%
+          description: '5xx ratio is {{ $value | humanizePercentage }}.'

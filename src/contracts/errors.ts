@@ -4,6 +4,9 @@ export const CLOUD_ERROR_CODES = [
   'VERSION_CONFLICT',
   'WORKSPACE_FORBIDDEN',
   'WORKSPACE_SUSPENDED',
+  'CONTENT_BLOCKED',
+  'CAPTCHA_REQUIRED',
+  'MODERATION_UNAVAILABLE',
   'QUOTA_EXCEEDED',
   'UNAUTHORIZED',
   'AUTH_UNAVAILABLE',
@@ -97,6 +100,7 @@ export function defaultStatusForErrorCode(code: CloudErrorCode): number {
       return 401;
     case 'WORKSPACE_FORBIDDEN':
     case 'WORKSPACE_SUSPENDED':
+    case 'CONTENT_BLOCKED':
     case 'FORBIDDEN':
     case 'INSUFFICIENT_SCOPE':
     case 'PROJECT_GRANT_REQUIRED':
@@ -112,11 +116,13 @@ export function defaultStatusForErrorCode(code: CloudErrorCode): number {
     case 'RATE_LIMITED':
       return 429;
     case 'SERVICE_UNAVAILABLE':
+    case 'MODERATION_UNAVAILABLE':
     case 'AUTH_UNAVAILABLE':
       return 503;
     case 'STORAGE_ERROR':
       return 502;
     case 'INVALID_ARGUMENT':
+    case 'CAPTCHA_REQUIRED':
     case 'INVALID_PATH':
     case 'PROJECT_TRASHED':
     case 'SSRF_BLOCKED':

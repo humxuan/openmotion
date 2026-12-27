@@ -3,6 +3,8 @@ import { eq } from 'drizzle-orm';
 import type { Modality, Model } from '../../shared/gateway.ts';
 import { LedgerBillingHooks, NoopBillingHooks, type BillingHooks } from '../billing/hooks.ts';
 import { BillingError } from '../billing/errors.ts';
+import { isCloudError } from '../contracts/errors.ts';
+import type { ModerationService } from '../moderation/service.ts';
 import type { BillingService } from '../billing/service.ts';
 import { createBillingServiceForDb } from '../billing/runtime.ts';
 import { createDb, createDbPool, type Database } from '../db/client.ts';
@@ -62,6 +64,8 @@ export interface OwnModelGatewayOptions {
   billingHooks?: BillingHooks;
   /** Ledger-backed billing service used for the local subscription/credit summary. */
   billing?: BillingService;
+  /** Optional S6 content moderation check applied to generation prompts before holds. */
+  moderation?: Pick<ModerationService, 'assertTextAllowed'>;
 }
 
 interface CatalogModelRow {
@@ -181,6 +185,7 @@ export class OwnModelGateway implements PlatformModelGateway {
   private readonly allowedHosts: string[];
   private readonly billingHooks: BillingHooks;
   private billingService?: BillingService;
+  private readonly moderation?: Pick<ModerationService, 'assertTextAllowed'>;
   private readonly credentials: ProviderCredentialService;
   private db?: Database;
   private pool?: ReturnType<typeof createDbPool>;
@@ -202,6 +207,7 @@ export class OwnModelGateway implements PlatformModelGateway {
     this.allowedHosts = parseAllowedHosts(options.config?.PROVIDER_ALLOWED_HOSTS);
     this.billingHooks = options.billingHooks ?? new NoopBillingHooks();
     this.billingService = options.billing;
+    this.moderation = options.moderation;
     this.credentials = options.credentials ?? new ProviderCredentialService({
       db: options.db,
       getDb: options.db ? undefined : () => this.getDb(),
@@ -373,6 +379,26 @@ export class OwnModelGateway implements PlatformModelGateway {
       }
       if (this.config?.PROVIDER_KILL_SWITCH) {
         throw new GatewayError('provider_kill_switch', undefined, { status: 503 });
+      }
+    }
+    if (this.moderation) {
+      try {
+        await this.moderation.assertTextAllowed({
+          workspaceId: ctx.workspaceId,
+          text: input.prompt,
+          targetType: 'generation',
+          targetId: input.jobId,
+          ...(ctx.appUserId ? { userId: ctx.appUserId } : {}),
+        });
+      } catch (error) {
+        if (isCloudError(error)) {
+          throw new GatewayError(
+            'content_policy_rejected',
+            error.message,
+            { status: error.status === 503 ? 503 : 403 },
+          );
+        }
+        throw error;
       }
     }
     const billingCtx = {

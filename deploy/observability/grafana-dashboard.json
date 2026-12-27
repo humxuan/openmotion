@@ -1,0 +1,74 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP requests by status",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum by (status) (rate(openmotion_http_requests_total[5m]))", "legendFormat": "{{status}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP p95 latency (ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(openmotion_http_request_duration_ms_bucket[5m])))", "legendFormat": "p95" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Render & provider failure rate",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "openmotion_render_failure_rate", "legendFormat": "render" },
+        { "expr": "openmotion_provider_error_rate", "legendFormat": "provider" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Queue backlog by job kind",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "openmotion_queue_backlog_by_kind", "legendFormat": "{{kind}}" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Payment anomalies / reconcile diffs / stale holds",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 16 },
+      "targets": [
+        { "expr": "openmotion_payment_anomalies", "legendFormat": "payment anomalies" },
+        { "expr": "openmotion_reconcile_unresolved_diffs", "legendFormat": "reconcile diffs" },
+        { "expr": "openmotion_stale_usage_holds", "legendFormat": "stale holds" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Outbox failures / moderation flags / spend near cap",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 16 },
+      "targets": [
+        { "expr": "openmotion_outbox_failed", "legendFormat": "outbox failed" },
+        { "expr": "openmotion_moderation_flagged_total", "legendFormat": "moderation flags" },
+        { "expr": "openmotion_billing_spend_near_cap", "legendFormat": "spend near cap" }
+      ]
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["openmotion", "self-hosted"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "title": "OpenMotion Self-Hosted Operations",
+  "uid": "openmotion-ops",
+  "version": 1
+}

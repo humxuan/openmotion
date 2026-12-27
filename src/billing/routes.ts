@@ -9,10 +9,13 @@ import {
   serializeInvoice, serializeOrder, serializeOrderItem, serializeRefund,
 } from './payments/service.ts';
 import type { PaymentClientMeta } from './payments/types.ts';
+import { requireCaptcha, type CaptchaService } from '../security/captcha.ts';
 
 export interface BillingRoutesDeps {
   readonly billing: BillingService;
   readonly payments?: PaymentsService;
+  /** Optional captcha gate for checkout mutations (enabled when CAPTCHA_PROVIDER is set). */
+  readonly captcha?: CaptchaService;
 }
 
 function errorResponse(c: { json: (body: unknown, status: number) => Response }, error: unknown): Response {
@@ -271,6 +274,7 @@ export function createBillingRoutes(deps: BillingRoutesDeps): Hono<AuthEnv> {
       assertScope(auth, 'assets:write');
       const payments = requirePayments();
       const body = await readJsonObject(c);
+      await requireCaptcha(deps.captcha, c.req.raw.headers, body, c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? null);
       const planCode = typeof body.planCode === 'string' ? body.planCode.trim() : '';
       if (!planCode) throw new BillingError('invalid_billing_argument', 'planCode is required.');
       const provider = typeof body.provider === 'string' ? body.provider : '';
@@ -314,6 +318,7 @@ export function createBillingRoutes(deps: BillingRoutesDeps): Hono<AuthEnv> {
       assertScope(auth, 'assets:write');
       const payments = requirePayments();
       const body = await readJsonObject(c);
+      await requireCaptcha(deps.captcha, c.req.raw.headers, body, c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? null);
       const packCode = typeof body.packCode === 'string' ? body.packCode.trim() : '';
       if (!packCode) throw new BillingError('invalid_billing_argument', 'packCode is required.');
       const provider = typeof body.provider === 'string' ? body.provider : '';
@@ -444,6 +449,7 @@ export function createBillingRoutes(deps: BillingRoutesDeps): Hono<AuthEnv> {
       assertMinRole(auth, 'admin');
       assertScope(auth, 'workspace:admin');
       const body = await readJsonObject(c);
+      await requireCaptcha(deps.captcha, c.req.raw.headers, body, c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? null);
       const planCode = typeof body.planCode === 'string' && body.planCode.trim() ? body.planCode.trim() : null;
       const seats = typeof body.seats === 'number' && Number.isFinite(body.seats) ? body.seats : null;
       if (planCode === null && seats === null) {

@@ -167,6 +167,17 @@ import { AdminService } from '../admin/service.ts';
 import { createPostgresAdminStore } from '../admin/pg-store.ts';
 import type { AdminStore } from '../admin/store.ts';
 import { createNotificationRoutes } from '../notifications/routes.ts';
+import { AiLabelingService, aiLabelingConfigFromAppConfig, PrivacyService } from '../compliance/service.ts';
+import { createPostgresComplianceStore } from '../compliance/pg-store.ts';
+import type { ComplianceStore } from '../compliance/store.ts';
+import { createPrivacyRoutes, createPrivacyAdminRoutes } from '../compliance/routes.ts';
+import { createModerationServiceForDb, type ModerationService } from '../moderation/service.ts';
+import { createModerationRoutes, createModerationAdminRoutes } from '../moderation/routes.ts';
+import { createCaptchaServiceFromConfig, type CaptchaService } from '../security/captcha.ts';
+import { ObservabilityService } from '../observability/service.ts';
+import { createPostgresObservabilitySources, type ObservabilitySources } from '../observability/sources.ts';
+import { createMetricsMiddleware } from '../observability/metrics.ts';
+import { createMetricsRoutes, createObservabilityAdminRoutes } from '../observability/routes.ts';
 import { createNotificationServiceForDb } from '../notifications/runtime.ts';
 import { NotificationService } from '../notifications/service.ts';
 import type { NotificationStore } from '../notifications/store.ts';
@@ -417,6 +428,13 @@ export interface CreateApiAppDeps {
   readonly notifications?: NotificationService;
   readonly adminStore?: AdminStore;
   readonly admin?: AdminService;
+  readonly complianceStore?: ComplianceStore;
+  readonly aiLabeling?: AiLabelingService;
+  readonly privacy?: PrivacyService;
+  readonly moderation?: ModerationService;
+  readonly captcha?: CaptchaService;
+  readonly observability?: ObservabilityService;
+  readonly observabilitySources?: ObservabilitySources;
   readonly trackingEnv?: NodeJS.ProcessEnv;
   readonly trackingOptions?: CloudTrackingOptions;
   readonly runtimeRoot?: string;
@@ -453,6 +471,11 @@ export interface ApiAppServices {
   readonly payments?: PaymentsService;
   readonly notifications?: NotificationService;
   readonly admin?: AdminService;
+  readonly aiLabeling?: AiLabelingService;
+  readonly privacy?: PrivacyService;
+  readonly moderation?: ModerationService;
+  readonly captcha?: CaptchaService;
+  readonly observability?: ObservabilityService;
 }
 
 export interface ApiServerHandle {
@@ -2397,6 +2420,28 @@ export function createApiApp(deps: CreateApiAppDeps): {
           ...(notifications ? { notifications } : {}),
         })
       : undefined);
+  const complianceStore = deps.complianceStore ?? createPostgresComplianceStore(db);
+  const aiLabeling = deps.aiLabeling ?? new AiLabelingService({
+    config: aiLabelingConfigFromAppConfig(config),
+    store: complianceStore,
+  });
+  const privacy = deps.privacy ?? new PrivacyService({ store: complianceStore });
+  const moderation = deps.moderation ?? createModerationServiceForDb(db, config);
+  const captcha = deps.captcha ?? createCaptchaServiceFromConfig(config);
+  const observability = deps.observability ?? (
+    deps.observabilitySources
+    || config.OBSERVABILITY_METRICS_ENABLED
+    || config.OBSERVABILITY_ALERT_WEBHOOK_URL
+    || config.SENTRY_DSN
+      ? new ObservabilityService({
+          ...(deps.observabilitySources ?? (config.OBSERVABILITY_METRICS_ENABLED || config.OBSERVABILITY_ALERT_WEBHOOK_URL)
+            ? { sources: deps.observabilitySources ?? createPostgresObservabilitySources(db) }
+            : {}),
+          ...(admin ? { admin } : {}),
+          config,
+        })
+      : undefined
+  );
   const billingHooks = billing ? new LedgerBillingHooks(billing) : undefined;
   const gateway =
     deps.gateway ??
@@ -2407,6 +2452,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
         credentials: credentialService,
         logger,
         ...(billing ? { billing, billingHooks } : {}),
+        ...(moderation ? { moderation } : {}),
       },
     });
 
@@ -2503,6 +2549,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     eventBus,
     presignPutTtlSec: config.S3_PRESIGN_PUT_TTL_SEC,
     presignGetTtlSec: config.S3_PRESIGN_GET_TTL_SEC,
+    moderation,
   });
   const exportsService = new ExportService({
     db,
@@ -2511,6 +2558,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     eventBus,
     presignGetTtlSec: config.S3_PRESIGN_GET_TTL_SEC,
     cloudTracking,
+    moderation,
   });
   const importAssets = new CloudImportAssetsService({
     store: createPgImportAssetsStore(db),
@@ -2569,6 +2617,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
     ...(payments ? { payments } : {}),
     ...(notifications ? { notifications } : {}),
     ...(admin ? { admin } : {}),
+    ...(aiLabeling ? { aiLabeling } : {}),
+    ...(privacy ? { privacy } : {}),
+    ...(moderation ? { moderation } : {}),
+    ...(captcha ? { captcha } : {}),
+    ...(observability ? { observability } : {}),
   };
   const agentStore = deps.agentStore ?? (config.SAAS_AGENT_ENABLED ? createPgAgentStore(db) : undefined);
   const agentEvents = deps.agentEvents ?? (config.SAAS_AGENT_ENABLED ? new MemoryAgentEventStore() : undefined);
@@ -2676,6 +2729,11 @@ export function createApiApp(deps: CreateApiAppDeps): {
     if (isCloudError(error)) {
       return c.json(error.toJSON(), error.status as ContentfulStatusCode);
     }
+    void observability?.captureException(error, {
+      source: 'api',
+      tags: { method: c.req.method },
+      extra: { path: c.req.path },
+    });
     logger.error('Unhandled API error', {
       error,
       method: c.req.method,
@@ -2685,6 +2743,10 @@ export function createApiApp(deps: CreateApiAppDeps): {
     });
     return c.json({ code: 'INTERNAL_ERROR', error: 'Internal server error' }, 500);
   });
+
+  if (observability) {
+    app.use('*', createMetricsMiddleware(observability.metrics));
+  }
 
   // Observe the final Hono response, including auth failures and unmatched routes.
   app.use('*', async (c, next) => {
@@ -3497,6 +3559,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.use('/motion-api/notifications/*', authWithWelcome);
   app.use('/motion-api/invitations/*', authWithWelcome);
   app.use('/motion-api/workspace/*', authWithWelcome);
+  app.use('/motion-api/moderation/*', authWithWelcome);
+  app.use('/motion-api/compliance/*', authWithWelcome);
+  app.use('/motion-api/privacy/*', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers/*', authWithWelcome);
 
@@ -3558,7 +3623,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route(httpPaths.assetsMount, createAssetRoutes({ assetService: assets }));
   app.route('/motion-api', createExportRoutes({ exportService: exportsService }));
   app.route('/motion-api', createProviderRoutes({ credentials: credentialService }));
-  if (billing) app.route('/motion-api', createBillingRoutes({ billing, ...(payments ? { payments } : {}) }));
+  if (billing) app.route('/motion-api', createBillingRoutes({ billing, ...(payments ? { payments } : {}), captcha }));
   if (payments) app.route('/motion-api', createPaymentPublicRoutes({ payments }));
   if (billing) {
     app.route('/motion-api', createAdminBillingRoutes({
@@ -3572,6 +3637,23 @@ export function createApiApp(deps: CreateApiAppDeps): {
     app.route('/motion-api', createAdminRoutes({ admin, ...(notifications ? { notifications } : {}) }));
     app.route('/motion-api', createWorkspaceMemberRoutes({ admin }));
   }
+  app.route('/motion-api', createModerationRoutes({
+    moderation,
+    ...(admin ? { admin } : {}),
+    ...(aiLabeling ? { aiLabeling } : {}),
+  }));
+  if (admin) {
+    app.route('/motion-api', createModerationAdminRoutes({ moderation, admin }));
+    app.route('/motion-api', createPrivacyAdminRoutes({ privacy, admin }));
+    if (observability) app.route('/motion-api', createObservabilityAdminRoutes({ observability, admin }));
+  }
+  app.route('/motion-api', createPrivacyRoutes({ privacy, ...(admin ? { admin } : {}) }));
+  if (observability) {
+    app.route('/', createMetricsRoutes({
+      observability,
+      ...(config.OBSERVABILITY_METRICS_TOKEN ? { token: config.OBSERVABILITY_METRICS_TOKEN } : {}),
+    }));
+  }
   if (config.SAAS_AGENT_ENABLED && agentStore && agentEvents) {
     app.route('/motion-api', createAgentRoutes({
       config,
@@ -3579,6 +3661,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
       events: agentEvents,
       ...(agentQueue ? { queue: agentQueue } : {}),
       ...(billing ? { billing } : {}),
+      moderation,
+      captcha,
       verifyProject: async (workspaceId, projectId) => {
         const rows = await (db as unknown as {
           select: (fields: Record<string, unknown>) => {
@@ -3753,6 +3837,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       if (!hasScope(auth, 'projects:read')) return c.json({ error: 'Project read access required.' }, 403);
       const projectId = c.req.param('id');
       await workspace.getProject(auth, projectId, { allowTrashed: true });
+      await moderation.assertProjectAllowed(auth.workspaceId, projectId, 'share');
       const signed = signPreviewToken({
         workspaceId: auth.workspaceId, projectId, ttlSec: config.PREVIEW_TOKEN_TTL_SEC,
       }, previewTokenSecret);
@@ -3784,6 +3869,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
     }
     const projectId = c.req.param('id') ?? '';
     await workspace.getProject(auth, projectId, { allowTrashed: true });
+    await moderation.assertProjectAllowed(auth.workspaceId, projectId, 'share');
 
     const body = await c.req.text();
     let requested: unknown;
@@ -4180,6 +4266,27 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     cleanupTimer.unref();
     shutdown.register('oauth-dcr-cleanup', () => {
       clearInterval(cleanupTimer);
+    });
+  }
+
+  if (services.observability) {
+    const observability = services.observability;
+    const alertIntervalMs = Math.max(5000, config.OBSERVABILITY_ALERT_INTERVAL_MS ?? 60_000);
+    const alertTimer = setInterval(() => {
+      void observability.evaluateAlerts().then((evaluation) => {
+        if (evaluation.newAlerts.length > 0) {
+          logger.warn('Observability alerts triggered', {
+            rules: evaluation.newAlerts.map(alert => alert.rule),
+            webhookDelivered: evaluation.webhookDelivered,
+          });
+        }
+      }).catch((error) => {
+        logger.warn('Observability alert evaluation failed', { error: error instanceof Error ? error.message : String(error) });
+      });
+    }, alertIntervalMs);
+    alertTimer.unref();
+    shutdown.register('observability-alerts', () => {
+      clearInterval(alertTimer);
     });
   }
 

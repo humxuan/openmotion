@@ -161,6 +161,48 @@ export const saasEnvSchema = z.object({
   NOTIFICATION_OUTBOX_POLL_MS: optionalInt,
   NOTIFICATION_LOW_CREDITS_THRESHOLD_CREDITS: optionalInt,
   RENEWAL_REMIND_DAYS: optionalInt,
+
+  // ---------------------------------------------------------------------------
+  // S6 compliance: moderation, AI content labeling, captcha, observability, privacy
+  // ---------------------------------------------------------------------------
+  AI_CONTENT_LABELING_ENABLED: booleanEnv.default(true),
+  AI_LABEL_TEXT: optionalString,
+  AI_LABEL_PRODUCER: optionalString,
+  AI_LABEL_VIDEO_WATERMARK: booleanEnv.default(true),
+  MODERATION_ENABLED: booleanEnv.default(false),
+  MODERATION_PROVIDER: optionalString,
+  MODERATION_BLOCKED_TERMS: optionalString,
+  MODERATION_HTTP_URL: optionalUrl,
+  MODERATION_HTTP_TOKEN: optionalString,
+  MODERATION_HTTP_TIMEOUT_MS: optionalInt,
+  MODERATION_MAX_HTTP_BYTES: optionalInt,
+  MODERATION_FAIL_CLOSED: booleanEnv.default(true),
+  CAPTCHA_PROVIDER: optionalString,
+  CAPTCHA_SITE_KEY: optionalString,
+  CAPTCHA_SECRET: optionalString,
+  CAPTCHA_VERIFY_URL: optionalUrl,
+  OBSERVABILITY_METRICS_ENABLED: booleanEnv.default(false),
+  OBSERVABILITY_METRICS_TOKEN: optionalString,
+  OBSERVABILITY_ALERT_WEBHOOK_URL: optionalUrl,
+  OBSERVABILITY_ALERT_INTERVAL_MS: optionalInt,
+  OBS_ALERT_QUEUE_BACKLOG: optionalInt,
+  OBS_ALERT_RENDER_FAILURE_RATE: z.preprocess((value) => {
+    if (value === '' || value === null || value === undefined) return undefined;
+    if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+    return value;
+  }, z.number().min(0).max(1).optional()),
+  OBS_ALERT_PROVIDER_ERROR_RATE: z.preprocess((value) => {
+    if (value === '' || value === null || value === undefined) return undefined;
+    if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+    return value;
+  }, z.number().min(0).max(1).optional()),
+  OBS_ALERT_PAYMENT_ANOMALIES: optionalInt,
+  OBS_ALERT_RECONCILE_DIFFS: optionalInt,
+  OBS_ALERT_STALE_HOLDS: optionalInt,
+  OBS_ALERT_OUTBOX_FAILED: optionalInt,
+  OBS_ALERT_MODERATION_FLAGS: optionalInt,
+  OBS_ALERT_SPEND_NEAR_CAP: optionalInt,
+  SENTRY_DSN: optionalUrl,
 });
 
 export type SaasConfig = z.infer<typeof saasEnvSchema>;
