@@ -128,6 +128,7 @@ export interface BillingTx {
   getActiveSubscription(workspaceId: string): Promise<SubscriptionRow | null>;
   getLatestSubscription(workspaceId: string): Promise<SubscriptionRow | null>;
   listTrialingEnding(at: Date): Promise<SubscriptionRow[]>;
+  listRenewingSubscriptions(now: Date, until: Date): Promise<SubscriptionRow[]>;
   insertSubscription(values: NewSubscription): Promise<SubscriptionRow>;
   updateSubscription(id: string, patch: Partial<Pick<SubscriptionRow,
     'planId' | 'status' | 'billingCycle' | 'seats' | 'currentPeriodStart' | 'currentPeriodEnd'

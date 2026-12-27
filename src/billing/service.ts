@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Modality } from '../../shared/gateway.ts';
 import { BillingError } from './errors.ts';
+import type { BillingLifecycleNotifier } from './notifier.ts';
 import { EntitlementsService, type EntitlementsSnapshot, type ResolvedPlan } from './entitlements.ts';
 import { LedgerService } from './ledger.ts';
 import { MeteringService } from './metering.ts';
@@ -22,6 +23,9 @@ export interface BillingServiceOptions {
   providerKillSwitch?: boolean;
   graceDays?: number;
   expiryRemindDays?: number[];
+  renewalRemindDays?: number;
+  /** Optional S6 lifecycle notifier (renewal / expiry / low-credit reminders). */
+  notifier?: BillingLifecycleNotifier;
   /** Estimated hold for a hosted agent run in micro-credits (default 10 credits). */
   agentHoldMicro?: number;
 }
@@ -128,6 +132,7 @@ export interface BillingMaintenanceResult {
   expiredMicro: number;
   reclaimedLots: number;
   reminders: Array<{ lotId: string; workspaceId: string; remainingMicro: number; expiresAt: string | null; daysLeft: number }>;
+  renewals: Array<{ subscriptionId: string; workspaceId: string; currentPeriodEnd: string }>;
   trialsExpired: number;
 }
 
@@ -867,11 +872,44 @@ export class BillingService {
       }
       return trials.length;
     });
+    const renewalRemindDays = Math.max(1, this.options.renewalRemindDays ?? 3);
+    const renewUntil = new Date(now.getTime() + renewalRemindDays * 24 * 60 * 60_000);
+    const renewing = await this.store.transaction(tx => tx.listRenewingSubscriptions(now, renewUntil));
+    const renewals = renewing.map(sub => ({
+      subscriptionId: sub.id,
+      workspaceId: sub.workspaceId,
+      currentPeriodEnd: sub.currentPeriodEnd.toISOString(),
+    }));
+    const notifier = this.options.notifier;
+    if (notifier) {
+      for (const reminder of reminders) {
+        try {
+          await notifier.creditExpiryReminder({
+            workspaceId: reminder.workspaceId,
+            lotId: reminder.lotId,
+            remainingMicro: reminder.remainingMicro,
+            expiresAt: reminder.expiresAt ? new Date(reminder.expiresAt) : null,
+            daysLeft: reminder.daysLeft,
+          });
+        } catch {
+          // Reminder delivery is best-effort and must not block credit expiry sweeps.
+        }
+      }
+      for (const sub of renewing) {
+        try {
+          const plan = await this.store.transaction(tx => tx.getPlanById(sub.planId));
+          await notifier.renewalReminder({ workspaceId: sub.workspaceId, subscription: sub, plan });
+        } catch {
+          // Best effort; outbox dedupe prevents duplicate reminders on later sweeps.
+        }
+      }
+    }
     return {
       reusedHolds: expiredHolds,
       expiredMicro: expired.expiredMicro,
       reclaimedLots: expired.reclaimedLots,
       reminders,
+      renewals,
       trialsExpired,
     };
   }

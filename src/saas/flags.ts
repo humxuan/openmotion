@@ -12,6 +12,8 @@ export interface SaasFlags {
   readonly billing: boolean;
   readonly payments: boolean;
   readonly agent: boolean;
+  readonly admin: boolean;
+  readonly notifications: boolean;
   readonly promos: boolean;
 }
 
@@ -22,6 +24,8 @@ function toSaasFlags(config: SaasConfig): SaasFlags {
     billing: config.SAAS_BILLING_ENABLED,
     payments: config.SAAS_PAYMENTS_ENABLED,
     agent: config.SAAS_AGENT_ENABLED,
+    admin: config.SAAS_ADMIN_ENABLED,
+    notifications: config.SAAS_NOTIFICATIONS_ENABLED,
     promos: config.SAAS_PROMOS_ENABLED,
   };
 }

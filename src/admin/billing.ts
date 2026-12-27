@@ -11,10 +11,14 @@ import {
   serializeInvoice, serializeOrder, serializeOrderItem, serializeRefund,
 } from '../billing/payments/service.ts';
 import { creditsToMicro } from '../billing/units.ts';
+import { clientMeta } from './http.ts';
+import type { AdminService } from './service.ts';
 
 export interface AdminBillingRoutesDeps {
   readonly billing: BillingService;
   readonly payments?: PaymentsService;
+  /** Optional S6 admin service for audit logging and low-credit notifications. */
+  readonly admin?: AdminService;
 }
 
 function errorResponse(c: { json: (body: unknown, status: number) => Response }, error: unknown): Response {
@@ -63,6 +67,30 @@ function parseLimitOffset(query: { limit?: string; offset?: string }): { limit: 
 export function createAdminBillingRoutes(deps: AdminBillingRoutesDeps): Hono<AuthEnv> {
   const app = new Hono<AuthEnv>();
 
+  const recordAudit = async (
+    c: Context<AuthEnv>,
+    auth: ReturnType<typeof getAuthContext>,
+    action: string,
+    targetType: string,
+    targetId: string | null,
+    metadata: Record<string, unknown>,
+  ) => {
+    if (!deps.admin) return;
+    try {
+      await deps.admin.recordAudit({
+        workspaceId: auth.workspaceId,
+        actorUserId: auth.userId,
+        action,
+        targetType,
+        targetId,
+        metadata,
+        ...clientMeta(c),
+      });
+    } catch {
+      // Audit write failures must not lose the primary administrative result.
+    }
+  };
+
   const requirePayments = (): PaymentsService => {
     if (!deps.payments) {
       throw new BillingError('payment_provider_error', 'Payments are not enabled.', 503);
@@ -103,6 +131,11 @@ export function createAdminBillingRoutes(deps: AdminBillingRoutesDeps): Hono<Aut
       const auth = requireAdmin(c);
       const payments = requirePayments();
       const detail = await payments.confirmOrder(c.req.param('id'), auth.workspaceId);
+      await recordAudit(c, auth, 'billing.order_confirm', 'payment_order', detail.order.id, {
+        outTradeNo: detail.order.outTradeNo,
+        status: detail.order.status,
+        amountMinor: detail.order.amountMinor,
+      });
       return c.json({
         order: serializeAdminOrder(detail.order),
         items: detail.items.map(serializeOrderItem),
@@ -127,6 +160,12 @@ export function createAdminBillingRoutes(deps: AdminBillingRoutesDeps): Hono<Aut
         ...(amountMinor !== undefined ? { amountMinor } : {}),
         ...(reason !== undefined ? { reason } : {}),
         ...(c.req.header('Idempotency-Key') ? { idempotencyKey: c.req.header('Idempotency-Key') } : {}),
+      });
+      await recordAudit(c, auth, 'billing.refund', 'payment_order', result.order.id, {
+        refundId: result.refund.id,
+        amountMinor: result.refund.amountMinor,
+        status: result.refund.status,
+        ...(reason ? { reason: reason.slice(0, 200) } : {}),
       });
       return c.json({ refund: serializeRefund(result.refund), order: serializeAdminOrder(result.order) });
     } catch (error) {
@@ -180,6 +219,24 @@ export function createAdminBillingRoutes(deps: AdminBillingRoutesDeps): Hono<Aut
       const idempotencyKey = c.req.header('Idempotency-Key')
         ?? (typeof body.idempotencyKey === 'string' ? body.idempotencyKey : undefined)
         ?? `admin-adjust:${randomUUID()}`;
+      if (deps.admin) {
+        const result = await deps.admin.adjustWorkspaceCredits(
+          auth,
+          auth.workspaceId,
+          {
+            amountMicro,
+            reason,
+            expiresAt: expiresAt ? expiresAt.toISOString() : null,
+            idempotencyKey,
+          },
+          clientMeta(c),
+        );
+        return c.json({
+          duplicate: result.duplicate,
+          credits: result.credits as ReturnType<BillingService['toCreditsView']>,
+          ledger: result.ledger,
+        });
+      }
       const result = await deps.billing.adjustCredits({
         workspaceId: auth.workspaceId,
         amountMicro,
@@ -207,9 +264,16 @@ export function createAdminBillingRoutes(deps: AdminBillingRoutesDeps): Hono<Aut
 
   app.post('/admin/billing/maintenance', async (c) => {
     try {
-      requireAdmin(c);
+      const auth = requireAdmin(c);
       const payments = requirePayments();
       const summary = await payments.runMaintenance();
+      await recordAudit(c, auth, 'billing.maintenance', 'payment_orders', null, {
+        closedOrders: summary.closedOrders,
+        polledOrders: summary.polledOrders,
+        fulfilledOrders: summary.fulfilledOrders,
+        failedFulfillments: summary.failedFulfillments,
+        refundsUpdated: summary.refundsUpdated,
+      });
       return c.json(summary);
     } catch (error) {
       return errorResponse(c, error);
@@ -251,7 +315,7 @@ export function createAdminBillingRoutes(deps: AdminBillingRoutesDeps): Hono<Aut
 
   app.post('/admin/billing/reconcile', async (c) => {
     try {
-      requireAdmin(c);
+      const auth = requireAdmin(c);
       const payments = requirePayments();
       const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
       const defaultDate = new Date(Date.now() - 24 * 60 * 60_000).toISOString().slice(0, 10);
@@ -262,6 +326,12 @@ export function createAdminBillingRoutes(deps: AdminBillingRoutesDeps): Hono<Aut
         ? body.provider.trim()
         : undefined;
       const result = await payments.runReconcile({ billDate, ...(provider ? { provider } : {}) });
+      await recordAudit(c, auth, 'billing.reconcile', 'reconcile_diff', null, {
+        billDate,
+        ...(provider ? { provider } : {}),
+        diffsCreated: result.diffsCreated,
+        riskOrders: result.riskOrders,
+      });
       return c.json(result);
     } catch (error) {
       return errorResponse(c, error);
@@ -299,6 +369,11 @@ export function createAdminBillingRoutes(deps: AdminBillingRoutesDeps): Hono<Aut
         ...(typeof body.invoiceNo === 'string' ? { invoiceNo: body.invoiceNo } : {}),
         ...(typeof body.downloadUrl === 'string' ? { downloadUrl: body.downloadUrl } : {}),
         ...(typeof body.note === 'string' ? { note: body.note } : {}),
+      });
+      await recordAudit(c, auth, 'billing.invoice_update', 'invoice_request', invoice.id, {
+        status,
+        orderId: invoice.orderId,
+        ...(invoice.invoiceNo ? { invoiceNo: invoice.invoiceNo } : {}),
       });
       return c.json({ invoice: serializeInvoice(invoice) });
     } catch (error) {

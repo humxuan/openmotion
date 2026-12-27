@@ -30,6 +30,8 @@ test('SaaS flags default off and merge into the application config', () => {
     billing: false,
     payments: false,
     agent: false,
+    admin: false,
+    notifications: false,
     promos: false,
   });
   const defaults = parseSaasConfig({});
@@ -39,11 +41,15 @@ test('SaaS flags default off and merge into the application config', () => {
     SAAS_BILLING_ENABLED: false,
     SAAS_PAYMENTS_ENABLED: false,
     SAAS_AGENT_ENABLED: false,
+    SAAS_ADMIN_ENABLED: false,
+    SAAS_NOTIFICATIONS_ENABLED: false,
     SAAS_PROMOS_ENABLED: false,
     PROVIDER_MOCK_ENABLED: false,
     PROVIDER_ENCRYPTION_KEY_VERSION: 1,
     PROVIDER_KILL_SWITCH: false,
     CREDIT_PLAN_GRANT_ROLLOVER: false,
+    SMTP_SECURE: true,
+    SMTP_REQUIRE_TLS: true,
   });
   assert.equal(defaults.SITE_NAME, undefined);
   assert.equal(defaults.SITE_ORIGIN, undefined);
@@ -84,6 +90,8 @@ test('SaaS env accepts explicit opt-in values and rejects invalid input', () => 
     billing: true,
     payments: false,
     agent: false,
+    admin: false,
+    notifications: false,
     promos: false,
   });
 
@@ -103,6 +111,8 @@ test('getSaasFlags reads switches from the cached application config', () => {
       billing: false,
       payments: false,
       agent: true,
+      admin: false,
+      notifications: false,
       promos: false,
     });
   } finally {

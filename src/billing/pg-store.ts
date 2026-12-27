@@ -236,6 +236,17 @@ function createPgTx(tx: SaasTx): BillingTx {
         .from(subscriptions)
         .where(and(eq(subscriptions.status, 'trialing'), lte(subscriptions.currentPeriodEnd, at)));
     },
+    async listRenewingSubscriptions(now, until) {
+      return tx
+        .select()
+        .from(subscriptions)
+        .where(and(
+          eq(subscriptions.status, 'active'),
+          eq(subscriptions.cancelAtPeriodEnd, false),
+          gt(subscriptions.currentPeriodEnd, now),
+          lte(subscriptions.currentPeriodEnd, until),
+        ));
+    },
     async insertSubscription(values) {
       const [row] = await tx.insert(subscriptions).values(asInsert(subscriptions, values)).returning();
       return row;

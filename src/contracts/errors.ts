@@ -3,6 +3,7 @@ export const CLOUD_ERROR_CODES = [
   'REVISION_CONFLICT',
   'VERSION_CONFLICT',
   'WORKSPACE_FORBIDDEN',
+  'WORKSPACE_SUSPENDED',
   'QUOTA_EXCEEDED',
   'UNAUTHORIZED',
   'AUTH_UNAVAILABLE',
@@ -95,6 +96,7 @@ export function defaultStatusForErrorCode(code: CloudErrorCode): number {
     case 'UNAUTHORIZED':
       return 401;
     case 'WORKSPACE_FORBIDDEN':
+    case 'WORKSPACE_SUSPENDED':
     case 'FORBIDDEN':
     case 'INSUFFICIENT_SCOPE':
     case 'PROJECT_GRANT_REQUIRED':

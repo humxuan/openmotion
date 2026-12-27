@@ -1,0 +1,131 @@
+# OpenMotion 自托管 SaaS 运营手册（S6 部分）
+
+本手册覆盖 S6 中已落地的**管理后台**与**通知邮件**两部分，以及其部署、验证与安全边界。内容安全/AI 标识、可观测性栈、备份演练与合规材料清单仍属 S6 后续批次，见文末。
+
+## 1. 管理后台
+
+### 1.1 启用与权限
+
+| 环境变量 | 默认 | 说明 |
+|---|---|---|
+| `SAAS_ADMIN_ENABLED` | `false` | 挂载管理后台路由与封禁门禁；Studio `/saas` 页显示管理面板 |
+| `PLATFORM_ADMIN_USER_IDS` | 空 | 逗号分隔的平台管理员用户 ID（`users.id`）；配置后仅这些用户拥有跨租户权限 |
+| `AUDIT_LOG_RETENTION_DAYS` | `180` | 审计日志保留天数；代码强制下限 180 天（≥6 个月） |
+| `INVITATION_TTL_DAYS` | `7` | 邀请链接有效期（1–30 天） |
+
+- 平台管理员：可列出/搜索全部租户、查看任意租户详情、封禁/解封、跨租户加减积分与订单退款、查看全量审计日志、脱敏查看与触发 outbox 投递。
+- 工作区管理员（`role >= admin` 且具备 `workspace:admin` scope）：仅可操作本租户的积分调整、退款、成员/邀请与审计日志；无法跨租户。
+- `AUTH_MODE=dev` 且未配置 `PLATFORM_ADMIN_USER_IDS` 时，`DEV_USER_ID` 自动视为平台管理员，便于本地验收；生产必须显式配置用户 ID 列表。
+
+### 1.2 路由（均挂载于 `/motion-api`，需登录会话或 PAT）
+
+| 方法与路径 | 权限 | 说明 |
+|---|---|---|
+| `GET /admin/workspaces?q=&limit=&offset=` | 平台管理员 | 租户列表（状态、套餐、积分、所有者） |
+| `GET /admin/workspaces/:id` | 平台管理员 / 本租户管理员 | 租户详情（成员、近 10 条订单与审计） |
+| `POST /admin/workspaces/:id/status` | 平台管理员 | `{ status: 'active' \| 'suspended', reason? }` 封禁/解封 |
+| `POST /admin/workspaces/:id/credits` | 平台管理员 / 本租户管理员 | `{ amountCredits \| amountMicro, reason, expiresAt? }`，支持 `Idempotency-Key` |
+| `POST /admin/workspaces/:id/orders/:orderId/refund` | 平台管理员 / 本租户管理员 | `{ amountMinor?, reason? }`，支持 `Idempotency-Key` |
+| `GET /admin/audit-logs?workspaceId=&action=&targetType=&targetId=&from=&to=&limit=&offset=` | 平台管理员（全量）/ 本租户管理员（仅本租户） | 审计日志查询 |
+| `POST /admin/audit-logs/prune` | 平台管理员 | 立即按保留期裁剪（下限 180 天），并记审计 `audit.prune` |
+| `GET /admin/outbox?workspaceId=&status=&limit=&offset=` | 平台管理员 / 本租户管理员 | 脱敏查看（收件人掩码、无正文/HTML/token） |
+| `POST /admin/outbox/dispatch` | 平台管理员 | 手动触发一次 outbox 投递（`{ limit? }`） |
+| `GET /admin/billing/*`、`POST /admin/billing/*` | 本租户管理员 | S5 既有订单/退款/发票/对账/维护端点；S6 已补审计记录 |
+| `GET /workspace/members`、`PATCH/DELETE /workspace/members/:userId` | 登录成员 / 管理员 | 成员列表、改角色（不可改所有者）、移除（不可移除所有者/自己） |
+| `GET/POST /workspace/invitations`、`DELETE /workspace/invitations/:id` | 管理员 | 邀请列表、创建/重发（轮换 token）、撤销（置过期） |
+| `POST /invitations/accept` | 已登录且邮箱匹配 | `{ token }` 接受邀请；一次性、过期失效 |
+
+### 1.3 封禁（租户停用）
+
+- 状态存储在 SaaS 表 `workspace_states`（不修改上游 `workspaces`），默认 `active`。
+- 封禁后，`createWorkspaceStatusGate` 在鉴权之后拦截该租户的写操作与生成/导出入口，返回 `403`：
+  `{ code: 'WORKSPACE_SUSPENDED', error, details: { status: 'suspended', reason } }`。
+- 仅保留只读可见性：`GET /account/*`、`GET /billing/plans|credit-packs|subscription|credits/ledger|usage|orders`、以及 `/notifications*`（站内通知与偏好）。
+- 解封恢复全部入口；切换即时生效（每次请求查询，失败保守放行以避免数据库不可用时全站误伤，生产应保证 DB 可用）。
+
+### 1.4 审计
+
+- 写入动作：`workspace.suspend`、`workspace.reactivate`、`billing.credits_adjust`、`billing.refund`、`billing.order_confirm`、`billing.invoice_update`、`billing.maintenance`、`billing.reconcile`、`member.invite`、`member.invite_resend`、`member.invite_revoke`、`member.accept`、`member.role_update`、`member.remove`、`notifications.outbox_dispatch`、`audit.prune`。
+- 审计元数据不写 token、密钥、幂等键原文或完整签名；IP 取 `x-forwarded-for` 首段/`x-real-ip`（限字符集与长度），UA 截断 300 字符。
+- 每日定时裁剪，保留期取 `max(180, AUDIT_LOG_RETENTION_DAYS)`。
+
+## 2. 通知与邮件
+
+### 2.1 启用与配置
+
+| 环境变量 | 默认 | 说明 |
+|---|---|---|
+| `SAAS_NOTIFICATIONS_ENABLED` | `false` | 启用通知服务、路由、outbox 轮询及支付/计费事件通知 |
+| `MAIL_PROVIDER` | `smtp` | `smtp` 或 `noop`（开发/测试不连网）；未配置 `SMTP_HOST` 时投递会以 `smtp_not_configured` 失败并记录到 outbox |
+| `SMTP_HOST` / `SMTP_PORT` | 空 / `465`（`secure=true` 时）或 `587` | SMTP 服务器 |
+| `SMTP_SECURE` | `true` | `true` 使用隐式 TLS（SMTPS，常见 465）；`false` 时优先 STARTTLS |
+| `SMTP_REQUIRE_TLS` | `true` | `true` 时：无 STARTTLS 的明文服务器直接拒绝，且绝不在明文连接发送 AUTH 凭据 |
+| `SMTP_USER` / `SMTP_PASS` | 空 | 认证账号；支持 AUTH PLAIN（优先）与 AUTH LOGIN |
+| `SMTP_FROM` | `no-reply@<host>` | 发件人，可写 `Name <addr>` |
+| `SMTP_TIMEOUT_MS` | `15000` | 连接/命令超时 |
+| `NOTIFICATION_OUTBOX_POLL_MS` | `15000` | outbox 轮询间隔 |
+| `NOTIFICATION_OUTBOX_BATCH_SIZE` | `20` | 单次投递批量 |
+| `NOTIFICATION_OUTBOX_MAX_ATTEMPTS` | `5` | 单封邮件最大尝试次数 |
+| `NOTIFICATION_LOW_CREDITS_THRESHOLD_CREDITS` | `10` | 低积分提醒阈值（积分） |
+| `RENEWAL_REMIND_DAYS` | `3` | 订阅到期前提醒窗口（天） |
+| `SITE_NAME` / `SITE_ORIGIN` / `SITE_SUPPORT_EMAIL` | 空 / 空 / 空 | 邮件品牌名、链接前缀（缺省回退 `APP_PUBLIC_ORIGIN`）、客服邮箱 |
+
+### 2.2 模板与触发点
+
+| 模板 | 事务性 | 触发点 | 频道 |
+|---|---|---|---|
+| `invitation` | 是 | `POST /workspace/invitations` 创建/重发 | 仅邮件（一次性链接 `SITE_ORIGIN/invitations/accept?token=...`） |
+| `payment_succeeded` | 是 | 支付回调履约成功（`PaymentsService.fulfillOrder`，只通知一次） | 站内 + 邮件 |
+| `refund_succeeded` | 是 | 退款成功（`PaymentsService.finalizeRefund`，只通知一次） | 站内 + 邮件 |
+| `renewal_reminder` | 否 | 计费维护扫描到 3 天内到期且未取消的 active 订阅 | 站内 + 邮件（受偏好控制） |
+| `credits_low` | 否 | 管理端扣减积分后可用余额 ≤ 阈值（每工作区每日去重） | 站内 + 邮件（受偏好控制） |
+| `credit_expiry` | 否 | 计费维护扫描到 7/3/1 天内到期积分批次（每批次去重） | 站内 + 邮件（受偏好控制） |
+
+- 邮件为中英双语（按 `locale`，默认 `zh-CN`），所有变量 HTML 转义；主题使用 RFC 2047 编码；正文为 `multipart/alternative`（text + HTML，base64）。
+- 通知偏好仅允许关闭/开启非事务类三类（`renewal_reminder`、`credits_low`、`credit_expiry`）的站内/邮件频道；事务类不可退订。
+- 站内通知与 outbox 均支持去重键：支付/退款按订单/退款 ID，续费按订阅+周期结束时间，积分到期按批次+到期时间，低额度按工作区+自然日。
+- `mail_outbox` 记录状态 `pending → sending → sent | failed`；失败按尝试次数指数退避（1 分钟起，封顶 1 小时），达到 `max_attempts` 进入终态 `failed` 并保留 `last_error`（不含任何 SMTP 凭据）；卡在 `sending` 超过 10 分钟的记录会在下一轮回收。
+
+### 2.3 发件域 DNS（上线前必配）
+
+以 `mail.example.com` 为发信域、`no-reply@mail.example.com` 为例（具体值以邮件服务商/自建 MTA 输出为准）：
+
+- **SPF**（TXT）：`v=spf1 ip4:<出口IP> include:<服务商SPF> -all`（仅列实际发信源，避免超过 10 次 DNS 查询）。
+- **DKIM**：在邮件网关/MTA 生成 selector（如 `s1`）2048 位密钥，发布 TXT：
+  `s1._domainkey.mail.example.com IN TXT "v=DKIM1; k=rsa; p=<公钥>"`；在 SMTP 网关配置对 `From` 域签名。
+- **DMARC**：先监控后收紧：
+  `_dmarc.mail.example.com IN TXT "v=DMARC1; p=none; rua=mailto:dmarc@example.com; adkim=s; aspf=s"`，
+  观察报告无误后改为 `p=quarantine` / `p=reject`。
+- **PTR / 反向解析**：自建出口 IP 需配置与 HELO 一致的 PTR。
+- 若经第三方 SMTP 中转发信，由服务商负责 DKIM/SPF 对齐；仍建议自有 `mail.` 子域做 DMARC 对齐与退信监控。
+- 投递失败排障：先看 `mail_outbox.last_error`（管理端 `GET /admin/outbox` 仅返回脱敏信息），再核对 DNS、465/587 端口与防火墙、账号密码（仅通过 Secret 注入，勿写入仓库）。
+
+### 2.4 本地/测试
+
+- 设置 `MAIL_PROVIDER=noop` 可离线验证流程（`NoopMailer` 不连网）。
+- 单元测试用进程内假 SMTP 服务器验证 EHLO/AUTH PLAIN/AUTH LOGIN/MAIL/RCPT/DATA/QUIT 与 TLS 强制策略，无需外网。
+
+## 3. 验收清单（本批次）
+
+- [x] 管理员在 Studio `/saas` 管理面板查看租户、封禁/解封、调整积分、退款、查看审计与邀请成员。
+- [x] 封禁租户后生成/导出等写操作返回 `403 WORKSPACE_SUSPENDED`，只读账户与通知仍可用；解封恢复。
+- [x] 跨租户访问被拒绝（租户管理员无法列出租户、改他租户积分/退款/读审计/读详情）。
+- [x] 所有管理动作写入 `audit_logs` 且可通过 `/admin/audit-logs` 查询；裁剪保留期不低于 180 天。
+- [x] 邀请邮件包含一次性链接，库里仅存 SHA-256 哈希；接受需登录邮箱匹配；重发轮换旧 token；撤销/已接受不可复用。
+- [x] 支付成功/退款成功/续费提醒/积分到期/低额度按模板入站内与 outbox；重复事件不重复发送；失败退避重试，超过次数终态失败。
+- [x] `MAIL_PROVIDER=smtp` 且 `SMTP_REQUIRE_TLS=true` 时不会向无 TLS 服务器发送凭据。
+- [x] 远端 PostgreSQL 迁移 `0004_saas_ops` 已应用，PG 存储读写验证通过（临时数据已清理）。
+
+验证命令：
+
+```bash
+npm run check
+npm run typecheck:backend
+npm run typecheck:studio
+node --experimental-strip-types --test tests/cloud/saas-notifications.test.ts tests/cloud/saas-admin.test.ts
+node --env-file=.env.local --experimental-strip-types src/db/migrate.ts
+```
+
+## 4. 尚未包含在本批次的 S6 项
+
+以下仍待后续迭代：内容安全审核接入与违规标记、AI 生成内容显式水印+隐式元数据、Prometheus/Grafana/Loki/Sentry 可观测性栈与告警通道、备份 RPO≤24h/RTO≤4h 季度演练脚本、等保/PIPIA/数据出境/未成年人保护等合规材料与举报入口、验证码风控。

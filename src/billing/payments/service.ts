@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { BillingError, isBillingError } from '../errors.ts';
+import type { PaymentNotificationPort } from '../notifier.ts';
 import { runPaymentReconcile, type ReconcileResult } from '../reconcile.ts';
 import { computeProrationMinor, type BillingService } from '../service.ts';
 import type {
@@ -25,6 +26,8 @@ export interface PaymentsServiceOptions {
   now?: () => Date;
   orderTtlMinutes?: number;
   logger?: PaymentLogger;
+  /** Optional notification hook (payment/refund emails and in-app notices). */
+  notifications?: PaymentNotificationPort;
 }
 
 export interface CheckoutResult {
@@ -164,6 +167,7 @@ export class PaymentsService {
   private readonly nowFn: () => Date;
   private readonly orderTtlMinutes: number;
   private readonly logger?: PaymentLogger;
+  private readonly notifications?: PaymentNotificationPort;
   /** Test hook: force the next fulfillment attempt to fail once. */
   failNextFulfillment = false;
 
@@ -173,6 +177,7 @@ export class PaymentsService {
     this.nowFn = options.now ?? (() => new Date());
     this.orderTtlMinutes = options.orderTtlMinutes ?? DEFAULT_ORDER_TTL_MINUTES;
     this.logger = options.logger;
+    this.notifications = options.notifications;
   }
 
   private now(): Date {
@@ -1031,6 +1036,22 @@ export class PaymentsService {
         metadata: { ...fresh.metadata, fulfilledAt: this.now().toISOString() },
       });
     });
+    if (this.notifications) {
+      try {
+        const fulfilledItems = await this.store.transaction(tx => tx.listOrderItems(updated.id));
+        await this.notifications.paymentSucceeded({
+          workspaceId: updated.workspaceId,
+          userId: updated.userId,
+          order: updated,
+          items: fulfilledItems,
+        });
+      } catch (error) {
+        this.logger?.warn?.('Payment notification failed', {
+          orderId: updated.id,
+          reason: safeErrorText(error),
+        });
+      }
+    }
     return { order: updated, duplicate: false };
   }
 
@@ -1398,6 +1419,21 @@ export class PaymentsService {
         });
       } catch (error) {
         if (!(error instanceof BillingError)) throw error;
+      }
+    }
+    if (this.notifications && !updated.duplicate) {
+      try {
+        await this.notifications.refundSucceeded({
+          workspaceId: updated.order.workspaceId,
+          userId: updated.order.userId,
+          order: updated.order,
+          refund: updated.refund,
+        });
+      } catch (error) {
+        this.logger?.warn?.('Refund notification failed', {
+          refundId: updated.refund.id,
+          reason: safeErrorText(error),
+        });
       }
     }
     return updated;

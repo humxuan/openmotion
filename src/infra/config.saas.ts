@@ -40,6 +40,8 @@ export const saasEnvSchema = z.object({
   SAAS_BILLING_ENABLED: booleanEnv.default(false),
   SAAS_PAYMENTS_ENABLED: booleanEnv.default(false),
   SAAS_AGENT_ENABLED: booleanEnv.default(false),
+  SAAS_ADMIN_ENABLED: booleanEnv.default(false),
+  SAAS_NOTIFICATIONS_ENABLED: booleanEnv.default(false),
   // Studio promotion / campaign / upgrade surfaces stay hidden unless explicitly enabled.
   SAAS_PROMOS_ENABLED: booleanEnv.default(false),
   // Self-hosted brand placeholders consumed by later phases (never required now).
@@ -136,6 +138,29 @@ export const saasEnvSchema = z.object({
   AGENT_API_BASE_URL: optionalUrl,
   SERVICE_TOKEN_SECRET: optionalString,
   SERVICE_TOKEN_TTL_SEC: optionalInt,
+
+  // ---------------------------------------------------------------------------
+  // S6 operations: admin console, audit, invitations and notifications/email
+  // ---------------------------------------------------------------------------
+  // Comma-separated user IDs allowed to operate the platform admin console.
+  // In AUTH_MODE=dev the dev user is an implicit platform admin when unset.
+  PLATFORM_ADMIN_USER_IDS: optionalString,
+  INVITATION_TTL_DAYS: optionalInt,
+  AUDIT_LOG_RETENTION_DAYS: optionalInt,
+  MAIL_PROVIDER: optionalString,
+  SMTP_HOST: optionalString,
+  SMTP_PORT: optionalInt,
+  SMTP_USER: optionalString,
+  SMTP_PASS: optionalString,
+  SMTP_SECURE: booleanEnv.default(true),
+  SMTP_REQUIRE_TLS: booleanEnv.default(true),
+  SMTP_FROM: optionalString,
+  SMTP_TIMEOUT_MS: optionalInt,
+  NOTIFICATION_OUTBOX_BATCH_SIZE: optionalInt,
+  NOTIFICATION_OUTBOX_MAX_ATTEMPTS: optionalInt,
+  NOTIFICATION_OUTBOX_POLL_MS: optionalInt,
+  NOTIFICATION_LOW_CREDITS_THRESHOLD_CREDITS: optionalInt,
+  RENEWAL_REMIND_DAYS: optionalInt,
 });
 
 export type SaasConfig = z.infer<typeof saasEnvSchema>;

@@ -390,6 +390,13 @@ export class MemoryBillingStore implements BillingStore {
         return structuredClone(state.subscriptions.filter(sub =>
           sub.status === 'trialing' && sub.currentPeriodEnd.getTime() <= at.getTime()));
       },
+      async listRenewingSubscriptions(now, until) {
+        return structuredClone(state.subscriptions.filter(sub =>
+          sub.status === 'active'
+          && !sub.cancelAtPeriodEnd
+          && sub.currentPeriodEnd.getTime() > now.getTime()
+          && sub.currentPeriodEnd.getTime() <= until.getTime()));
+      },
       async insertSubscription(values: NewSubscription) {
         const stamp = now();
         const row: SubscriptionRow = {

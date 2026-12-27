@@ -160,6 +160,17 @@ import { PaymentsService } from '../billing/payments/service.ts';
 import { createPaymentProviderRegistryFromConfig } from '../billing/payments/registry.ts';
 import { createPaymentPublicRoutes } from '../billing/payments/routes.ts';
 import { createAdminBillingRoutes } from '../admin/billing.ts';
+import { createAdminRoutes } from '../admin/routes.ts';
+import { createWorkspaceMemberRoutes } from '../admin/members.ts';
+import { createWorkspaceStatusGate } from '../admin/status-gate.ts';
+import { AdminService } from '../admin/service.ts';
+import { createPostgresAdminStore } from '../admin/pg-store.ts';
+import type { AdminStore } from '../admin/store.ts';
+import { createNotificationRoutes } from '../notifications/routes.ts';
+import { createNotificationServiceForDb } from '../notifications/runtime.ts';
+import { NotificationService } from '../notifications/service.ts';
+import type { NotificationStore } from '../notifications/store.ts';
+import type { Mailer } from '../notifications/mailer.ts';
 import { createAgentRoutes, createAgentInternalRoutes } from '../agent/routes.ts';
 import { MemoryAgentEventStore, RedisAgentEventStore, type AgentEventStore } from '../agent/stream.ts';
 import { createPgAgentStore, type AgentStore } from '../agent/store.ts';
@@ -401,6 +412,11 @@ export interface CreateApiAppDeps {
   readonly agentStore?: AgentStore;
   readonly agentEvents?: AgentEventStore;
   readonly agentQueue?: AgentRunQueue;
+  readonly notificationStore?: NotificationStore;
+  readonly mailer?: Mailer;
+  readonly notifications?: NotificationService;
+  readonly adminStore?: AdminStore;
+  readonly admin?: AdminService;
   readonly trackingEnv?: NodeJS.ProcessEnv;
   readonly trackingOptions?: CloudTrackingOptions;
   readonly runtimeRoot?: string;
@@ -435,6 +451,8 @@ export interface ApiAppServices {
   readonly mcpDispatcher: McpToolDispatcher;
   readonly billing?: BillingService;
   readonly payments?: PaymentsService;
+  readonly notifications?: NotificationService;
+  readonly admin?: AdminService;
 }
 
 export interface ApiServerHandle {
@@ -2341,9 +2359,19 @@ export function createApiApp(deps: CreateApiAppDeps): {
   const credentialService =
     deps.providerCredentials ??
     new ProviderCredentialService({ db, config });
+  const notifications =
+    deps.notifications ??
+    ((config.SAAS_NOTIFICATIONS_ENABLED || deps.notificationStore || deps.mailer)
+      ? createNotificationServiceForDb(db, config, {
+          ...(deps.notificationStore ? { store: deps.notificationStore } : {}),
+          ...(deps.mailer ? { mailer: deps.mailer } : {}),
+        })
+      : undefined);
   const billing =
     deps.billing ??
-    (config.SAAS_BILLING_ENABLED ? createBillingServiceForDb(db, config) : undefined);
+    (config.SAAS_BILLING_ENABLED
+      ? createBillingServiceForDb(db, config, notifications ? { notifier: notifications } : {})
+      : undefined);
   const payments = deps.payments ?? (billing
     ? new PaymentsService({
         billing,
@@ -2352,8 +2380,23 @@ export function createApiApp(deps: CreateApiAppDeps): {
           info: (message, meta) => logger.info(message, meta),
           warn: (message, meta) => logger.warn(message, meta),
         },
+        ...(notifications ? { notifications } : {}),
       })
     : undefined);
+  const adminStore =
+    deps.adminStore ??
+    (!deps.admin && config.SAAS_ADMIN_ENABLED ? createPostgresAdminStore(db) : undefined);
+  const admin =
+    deps.admin ??
+    (adminStore
+      ? new AdminService({
+          store: adminStore,
+          config,
+          ...(billing ? { billing } : {}),
+          ...(payments ? { payments } : {}),
+          ...(notifications ? { notifications } : {}),
+        })
+      : undefined);
   const billingHooks = billing ? new LedgerBillingHooks(billing) : undefined;
   const gateway =
     deps.gateway ??
@@ -2524,6 +2567,8 @@ export function createApiApp(deps: CreateApiAppDeps): {
     mcpDispatcher,
     ...(billing ? { billing } : {}),
     ...(payments ? { payments } : {}),
+    ...(notifications ? { notifications } : {}),
+    ...(admin ? { admin } : {}),
   };
   const agentStore = deps.agentStore ?? (config.SAAS_AGENT_ENABLED ? createPgAgentStore(db) : undefined);
   const agentEvents = deps.agentEvents ?? (config.SAAS_AGENT_ENABLED ? new MemoryAgentEventStore() : undefined);
@@ -3449,8 +3494,18 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.use('/motion-api/billing/*', authWithWelcome);
   app.use('/motion-api/admin/*', authWithWelcome);
   app.use('/motion-api/agent/*', authWithWelcome);
+  app.use('/motion-api/notifications/*', authWithWelcome);
+  app.use('/motion-api/invitations/*', authWithWelcome);
+  app.use('/motion-api/workspace/*', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers/*', authWithWelcome);
+
+  if (admin) {
+    // Suspended workspaces keep read-only access to account/notification/billing
+    // status so users can see why they are blocked, but all mutations and
+    // generation/export entrypoints are rejected with WORKSPACE_SUSPENDED.
+    app.use('/motion-api/*', createWorkspaceStatusGate(admin));
+  }
 
   if (billing) {
     const billingExportGate = async (c: Context, next: () => Promise<void>) => {
@@ -3505,7 +3560,18 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route('/motion-api', createProviderRoutes({ credentials: credentialService }));
   if (billing) app.route('/motion-api', createBillingRoutes({ billing, ...(payments ? { payments } : {}) }));
   if (payments) app.route('/motion-api', createPaymentPublicRoutes({ payments }));
-  if (billing) app.route('/motion-api', createAdminBillingRoutes({ billing, ...(payments ? { payments } : {}) }));
+  if (billing) {
+    app.route('/motion-api', createAdminBillingRoutes({
+      billing,
+      ...(payments ? { payments } : {}),
+      ...(admin ? { admin } : {}),
+    }));
+  }
+  if (notifications) app.route('/motion-api', createNotificationRoutes({ notifications }));
+  if (admin) {
+    app.route('/motion-api', createAdminRoutes({ admin, ...(notifications ? { notifications } : {}) }));
+    app.route('/motion-api', createWorkspaceMemberRoutes({ admin }));
+  }
   if (config.SAAS_AGENT_ENABLED && agentStore && agentEvents) {
     app.route('/motion-api', createAgentRoutes({
       config,
@@ -3873,7 +3939,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       const pricingUrlMeta = config.OPENDESIGN_PRICING_URL
         ? `<meta name="openmotion-pricing-url" content="${escapeMetaAttr(config.OPENDESIGN_PRICING_URL)}">`
         : '';
-      const saasUiMeta = `<meta name="openmotion-saas-ui" content="promos=${config.SAAS_PROMOS_ENABLED ? '1' : '0'};one-tap=${config.AMR_ENABLED ? '1' : '0'};agent=${config.SAAS_AGENT_ENABLED ? '1' : '0'}">`;
+      const saasUiMeta = `<meta name="openmotion-saas-ui" content="promos=${config.SAAS_PROMOS_ENABLED ? '1' : '0'};one-tap=${config.AMR_ENABLED ? '1' : '0'};agent=${config.SAAS_AGENT_ENABLED ? '1' : '0'};admin=${config.SAAS_ADMIN_ENABLED ? '1' : '0'};notifications=${config.SAAS_NOTIFICATIONS_ENABLED ? '1' : '0'}">`;
       const siteNameMeta = config.SITE_NAME
         ? `<meta name="openmotion-site-name" content="${escapeMetaAttr(config.SITE_NAME)}">`
         : '';
@@ -4016,7 +4082,12 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
   const authCache = createRedisAuthCache(redisCmd);
   const mcpSessionStore = new RedisMcpSessionStore(redisCmd);
 
-  const billingService = config.SAAS_BILLING_ENABLED ? createBillingServiceForDb(dbHandle.db, config) : undefined;
+  const notifications = config.SAAS_NOTIFICATIONS_ENABLED
+    ? createNotificationServiceForDb(dbHandle.db, config)
+    : undefined;
+  const billingService = config.SAAS_BILLING_ENABLED
+    ? createBillingServiceForDb(dbHandle.db, config, notifications ? { notifier: notifications } : {})
+    : undefined;
   if (billingService) {
     try {
       await ensureBillingSeed(billingService.store);
@@ -4035,6 +4106,7 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     queues,
     eventBus,
     ...(billingService ? { billing: billingService } : {}),
+    ...(notifications ? { notifications } : {}),
     ...(agentStore ? { agentStore } : {}),
     ...(agentEvents ? { agentEvents } : {}),
     ...(agentQueue ? { agentQueue } : {}),
@@ -4108,6 +4180,52 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     cleanupTimer.unref();
     shutdown.register('oauth-dcr-cleanup', () => {
       clearInterval(cleanupTimer);
+    });
+  }
+
+  if (services.notifications) {
+    const outbox = services.notifications;
+    const pollMs = Math.max(1000, config.NOTIFICATION_OUTBOX_POLL_MS ?? 15_000);
+    const outboxTimer = setInterval(() => {
+      void outbox.dispatchOutbox().then((result) => {
+        if (result.sent > 0 || result.failed > 0) {
+          logger.info('Notification outbox dispatched', { ...result });
+        }
+      }).catch((error) => {
+        logger.warn('Notification outbox dispatch failed', { error: error instanceof Error ? error.message : String(error) });
+      });
+    }, pollMs);
+    outboxTimer.unref();
+    shutdown.register('notifications-outbox', () => {
+      clearInterval(outboxTimer);
+    });
+  }
+
+  if (services.billing && config.SAAS_BILLING_ENABLED) {
+    const billing = services.billing;
+    const billingMaintenanceTimer = setInterval(() => {
+      void billing.runMaintenance().catch((error) => {
+        logger.warn('Billing maintenance failed', { error: error instanceof Error ? error.message : String(error) });
+      });
+    }, 5 * 60_000);
+    billingMaintenanceTimer.unref();
+    shutdown.register('billing-maintenance', () => {
+      clearInterval(billingMaintenanceTimer);
+    });
+  }
+
+  if (config.SAAS_ADMIN_ENABLED && services.admin) {
+    const admin = services.admin;
+    const auditPruneTimer = setInterval(() => {
+      void admin.pruneAuditLogs().then((result) => {
+        if (result.deleted > 0) logger.info('Pruned expired audit logs', { ...result });
+      }).catch((error) => {
+        logger.warn('Audit log pruning failed', { error: error instanceof Error ? error.message : String(error) });
+      });
+    }, 24 * 60 * 60_000);
+    auditPruneTimer.unref();
+    shutdown.register('audit-prune', () => {
+      clearInterval(auditPruneTimer);
     });
   }
 
