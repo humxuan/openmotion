@@ -121,6 +121,21 @@ export const saasEnvSchema = z.object({
   ALIPAY_NOTIFY_URL: optionalUrl,
   ALIPAY_RETURN_URL: optionalUrl,
   PAYMENT_ORDER_TTL_MINUTES: optionalInt,
+
+  // ---------------------------------------------------------------------------
+  // S3 hosted agent (all optional; worker/API stay disabled until SAAS_AGENT_ENABLED)
+  // ---------------------------------------------------------------------------
+  AGENT_DEFAULT_MODEL: optionalString,
+  AGENT_MAX_STEPS: optionalInt,
+  AGENT_MAX_WALL_MS: optionalInt,
+  AGENT_STEP_TIMEOUT_MS: optionalInt,
+  AGENT_MAX_TOOL_CALLS: optionalInt,
+  AGENT_ALLOWED_TOOLS: optionalString,
+  AGENT_HOLD_CREDITS: optionalInt,
+  AGENT_CONCURRENCY: optionalInt,
+  AGENT_API_BASE_URL: optionalUrl,
+  SERVICE_TOKEN_SECRET: optionalString,
+  SERVICE_TOKEN_TTL_SEC: optionalInt,
 });
 
 export type SaasConfig = z.infer<typeof saasEnvSchema>;

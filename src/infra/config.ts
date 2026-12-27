@@ -157,7 +157,7 @@ const rawConfigSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4173),
   BIND_HOST: z.string().min(1).default('0.0.0.0'),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  WORKER_ROLE: z.enum(['api', 'media', 'render']).default('api'),
+  WORKER_ROLE: z.enum(['api', 'media', 'render', 'agent']).default('api'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 
   // Postgres

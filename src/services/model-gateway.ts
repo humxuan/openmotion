@@ -1,4 +1,5 @@
 import type { GatewayStatus, Modality, Model, ProviderState } from '../../shared/gateway.ts';
+import type { LlmChatInput, LlmChunk } from '../providers/types.ts';
 import type { AuthContext } from '../contracts/auth.ts';
 import type { WorkspaceDefaultModels } from '../db/schema/auth.ts';
 import type { AppConfig } from '../infra/config.ts';
@@ -152,6 +153,8 @@ export interface PlatformModelGateway {
       parameters?: Record<string, unknown>;
     },
   ): Promise<TranscriptSegment[]>;
+  /** LLM streaming chat used by the hosted agent (S3). */
+  chatCompletion?(ctx: GatewayCallContext, input: LlmChatInput): AsyncIterable<LlmChunk>;
   /** Best-effort upstream cancel when a queued job is aborted locally. */
   cancelTask?(
     ctx: GatewayCallContext,

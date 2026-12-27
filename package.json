@@ -55,7 +55,8 @@
     "db:migrate": "node --experimental-strip-types src/db/migrate.ts",
     "s3:init": "node --experimental-strip-types scripts/init-s3.ts",
     "openapi:generate": "node scripts/generate-openapi.ts",
-    "openapi:check": "node scripts/generate-openapi.ts --check"
+    "openapi:check": "node scripts/generate-openapi.ts --check",
+    "worker:agent": "WORKER_ROLE=agent node --experimental-strip-types src/entrypoints/agent-worker.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.782.0",

@@ -6,7 +6,7 @@ import { createPostgresBillingStore } from './pg-store.ts';
 export type BillingConfig = Partial<Pick<AppConfig,
   | 'BILLING_CURRENCY' | 'BILLING_GRACE_DAYS' | 'BILLING_DEFAULT_PLAN'
   | 'BILLING_PRORATION_MODE' | 'CREDIT_EXPIRY_REMIND_DAYS' | 'CREDIT_PLAN_GRANT_ROLLOVER'
-  | 'PROVIDER_DAILY_SPEND_CAP_MINOR' | 'PROVIDER_KILL_SWITCH'
+  | 'PROVIDER_DAILY_SPEND_CAP_MINOR' | 'PROVIDER_KILL_SWITCH' | 'AGENT_HOLD_CREDITS'
 >>;
 
 export function parseExpiryRemindDays(raw: string | undefined): number[] {
@@ -31,6 +31,9 @@ export function createBillingServiceForDb(db: Database, config: BillingConfig = 
     ...(config.BILLING_GRACE_DAYS !== undefined ? { graceDays: config.BILLING_GRACE_DAYS } : {}),
     ...(config.CREDIT_EXPIRY_REMIND_DAYS !== undefined
       ? { expiryRemindDays: parseExpiryRemindDays(config.CREDIT_EXPIRY_REMIND_DAYS) }
+      : {}),
+    ...(config.AGENT_HOLD_CREDITS !== undefined
+      ? { agentHoldMicro: Math.round(config.AGENT_HOLD_CREDITS * 1_000_000) }
       : {}),
   });
 }

@@ -22,6 +22,8 @@ export interface BillingServiceOptions {
   providerKillSwitch?: boolean;
   graceDays?: number;
   expiryRemindDays?: number[];
+  /** Estimated hold for a hosted agent run in micro-credits (default 10 credits). */
+  agentHoldMicro?: number;
 }
 
 export interface CreditsView {
@@ -537,6 +539,121 @@ export class BillingService {
       return this.ledger.release({ workspaceId: input.workspaceId, refType: 'job', refId: input.jobId });
     }
     return hold;
+  }
+
+  // -------------------------------------------------------------------------
+  // Hosted agent run holds (S3)
+  // -------------------------------------------------------------------------
+
+  private parseAgentModel(model: string): { provider: string; modelId: string } {
+    const index = model.indexOf(':');
+    if (index > 0) return { provider: model.slice(0, index), modelId: model.slice(index + 1) };
+    return { provider: 'mock', modelId: model };
+  }
+
+  async holdAgentRun(input: {
+    workspaceId: string;
+    runId: string;
+    model: string;
+    estimatedMicro?: number;
+  }): Promise<{ holdId: string; amountMicro: number; provider: string; modelId: string }> {
+    if (this.options.providerKillSwitch) {
+      throw new BillingError('billing_account_restricted', 'Provider kill switch is active (PROVIDER_KILL_SWITCH).');
+    }
+    const route = this.parseAgentModel(input.model);
+    const existingHold = await this.store.transaction(tx => tx.findActiveHold(input.workspaceId, 'agent_run', input.runId));
+    if (existingHold) {
+      const metadata = existingHold.metadata ?? {};
+      return {
+        holdId: existingHold.id,
+        amountMicro: existingHold.amountCredits,
+        provider: typeof metadata.provider === 'string' ? metadata.provider : route.provider,
+        modelId: typeof metadata.modelId === 'string' ? metadata.modelId : route.modelId,
+      };
+    }
+    await this.entitlements.assertModelAllowed(input.workspaceId, route.provider, route.modelId);
+    const account = await this.ledger.getAccount(input.workspaceId);
+    if (account.status !== 'active') {
+      throw new BillingError('billing_account_restricted', `Billing account is '${account.status}'. Agent runs are blocked.`);
+    }
+    if (account.balance - account.held <= 0) {
+      throw new BillingError('insufficient_credits', 'No available credits for this agent run.');
+    }
+    const cap = account.spendCapMinor ?? this.options.providerDailySpendCapMinor ?? null;
+    const now = this.now();
+    const windowExpired = !account.spendPeriodStart || now.getTime() - account.spendPeriodStart.getTime() >= 24 * 60 * 60_000;
+    const spendUsed = windowExpired ? 0 : account.spendUsedMinor;
+    if (cap !== null && spendUsed >= cap) {
+      throw new BillingError('spend_cap_exceeded', `Provider spend cap reached (${spendUsed}/${cap} minor units).`);
+    }
+    const estimated = Math.max(
+      0,
+      Math.round(input.estimatedMicro ?? this.options.agentHoldMicro ?? creditsToMicro(10)),
+    );
+    const hold = await this.ledger.hold({
+      workspaceId: input.workspaceId,
+      refType: 'agent_run',
+      refId: input.runId,
+      amountMicro: estimated,
+      idempotencyKey: `agent-hold:${input.runId}`,
+      metadata: { provider: route.provider, modelId: route.modelId, modality: 'llm' },
+    });
+    return {
+      holdId: hold.hold.id,
+      amountMicro: hold.hold.amountCredits,
+      provider: route.provider,
+      modelId: route.modelId,
+    };
+  }
+
+  async settleAgentRun(input: {
+    workspaceId: string;
+    runId: string;
+    provider: string;
+    modelId: string;
+    inputTokens: number;
+    outputTokens: number;
+  }): Promise<{ charged: number; duplicate: boolean }> {
+    const hold = await this.store.transaction(tx => tx.findActiveHold(input.workspaceId, 'agent_run', input.runId));
+    if (!hold) {
+      const existing = await this.store.transaction(tx => tx.findLedgerByIdempotencyKey(`agent-settle:${input.runId}`));
+      return { charged: existing ? Math.max(0, -existing.delta) : 0, duplicate: Boolean(existing) };
+    }
+    const breakdown = await this.store.transaction(tx => this.metering.prices.estimateLlm(tx, {
+      provider: input.provider,
+      modelId: input.modelId,
+      inputTokens: input.inputTokens,
+      outputTokens: input.outputTokens,
+    }));
+    const settled = await this.ledger.settle({
+      workspaceId: input.workspaceId,
+      holdId: hold.id,
+      refType: 'agent_run',
+      refId: input.runId,
+      actualMicro: Math.max(0, breakdown.totalMicro),
+      idempotencyKey: `agent-settle:${input.runId}`,
+      usageEvent: {
+        provider: input.provider,
+        model: input.modelId,
+        modality: 'llm',
+        metric: 'llm_total',
+        quantity: Math.max(0, input.inputTokens + input.outputTokens),
+        unit: 'token',
+        unitPriceCredits: Math.round(breakdown.totalMicro / Math.max(1, input.inputTokens + input.outputTokens)),
+        providerCostMinor: breakdown.providerCostMinor,
+        idempotencyKey: `agent-usage:${input.runId}`,
+      },
+    });
+    return { charged: settled.charged, duplicate: settled.duplicate };
+  }
+
+  async releaseAgentRun(input: { workspaceId: string; runId: string; reason?: string }): Promise<UsageHoldRow | null> {
+    return this.ledger.release({
+      workspaceId: input.workspaceId,
+      refType: 'agent_run',
+      refId: input.runId,
+      idempotencyKey: `agent-release:${input.runId}`,
+    });
   }
 
   // -------------------------------------------------------------------------

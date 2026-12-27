@@ -25,7 +25,8 @@ import {
   providerCapabilities,
   resolveProviderAdapter,
 } from '../providers/registry.ts';
-import type { ProviderCapabilities } from '../providers/types.ts';
+import type { LlmChatInput, LlmChunk, ProviderCapabilities } from '../providers/types.ts';
+import { MockLlmProvider } from '../providers/mock.ts';
 import { MockModelGateway, type MockModelGatewayOptions } from './mock-model-adapter.ts';
 import {
   GatewayError,
@@ -616,6 +617,49 @@ export class OwnModelGateway implements PlatformModelGateway {
       }
       throw error;
     }
+  }
+
+  /** Streaming LLM chat used by the hosted agent (S3). */
+  async *chatCompletion(ctx: GatewayCallContext, input: LlmChatInput): AsyncGenerator<LlmChunk> {
+    const route = parseModelRoute(input.model);
+    const isMockRoute = route.provider === 'mock' || route.provider === 'opendesign';
+    if (isMockRoute) {
+      if (!this.mockEnabled) {
+        throw new GatewayError(
+          'provider_not_configured',
+          'The legacy mock provider is disabled. Configure a real provider channel or set PROVIDER_MOCK_ENABLED=true.',
+          { status: 503 },
+        );
+      }
+      const mock = new MockLlmProvider();
+      yield* mock.chat({
+        messages: input.messages as Array<{ role: string; content: unknown }>,
+        model: route.modelId,
+      });
+      return;
+    }
+    if (!findProviderDefinition(route.provider)) {
+      throw new GatewayError('invalid_request', `Unknown model provider '${route.provider}'.`, { status: 400 });
+    }
+    if (this.config?.PROVIDER_KILL_SWITCH) {
+      throw new GatewayError('provider_kill_switch', undefined, { status: 503 });
+    }
+    const signal = input.signal ?? ctx.signal;
+    const resolved = await resolveProviderAdapter(route.provider, {
+      credentials: this.credentials,
+      workspaceId: ctx.workspaceId,
+      allowedHosts: this.allowedHosts,
+      ...(signal ? { signal } : {}),
+      fetchImpl: this.fetchImpl,
+    });
+    if (!resolved || !resolved.adapter.capabilities.llm) {
+      throw new GatewayError(
+        'provider_not_configured',
+        `Provider '${route.provider}' is not configured for LLM chat. Add a credential or configure the provider environment.`,
+        { status: 503 },
+      );
+    }
+    yield* resolved.adapter.chat({ ...input, model: route.modelId, ...(signal ? { signal } : {}) });
   }
 
   async settleBillingJob(input: {

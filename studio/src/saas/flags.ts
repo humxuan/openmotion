@@ -9,6 +9,7 @@
 export interface SaasUiFlags {
   readonly promos: boolean;
   readonly oneTap: boolean;
+  readonly agent: boolean;
 }
 
 function readMetaContent(name: string): string {
@@ -26,6 +27,7 @@ export function readSaasUiFlags(content: string): SaasUiFlags {
   return {
     promos: values.get('promos') === '1',
     oneTap: values.get('one-tap') === '1',
+    agent: values.get('agent') === '1',
   };
 }
 
@@ -39,6 +41,10 @@ export function saasPromosEnabled(): boolean {
 
 export function saasOneTapEnabled(): boolean {
   return saasUiFlags().oneTap;
+}
+
+export function saasAgentEnabled(): boolean {
+  return saasUiFlags().agent;
 }
 
 function originOf(raw: string): string {

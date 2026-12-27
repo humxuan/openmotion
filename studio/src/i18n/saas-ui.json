@@ -29,7 +29,19 @@
     "This action is not included in your current plan.": "当前套餐不包含此操作。",
     "Your plan supports a lower resolution for this model.": "当前套餐对此模型仅支持较低分辨率。",
     "Billing limit reached. Try again later or contact your administrator.": "已达到计费限额。请稍后再试或联系管理员。",
-    "Self-hosted plan": "自托管套餐"
+    "Self-hosted plan": "自托管套餐",
+    "Hosted agent": "托管智能体",
+    "Describe the video you want to produce": "描述你想制作的视频",
+    "Reference video link (optional)": "参考视频链接（可选）",
+    "Start hosted agent": "启动托管智能体",
+    "Hosted agent is starting": "托管智能体正在启动",
+    "Cancel hosted run": "取消托管任务",
+    "Hosted agent status: {status}": "托管智能体状态：{status}",
+    "Hosted tool call: {tool}": "托管工具调用：{tool}",
+    "Hosted tool result: {tool}": "托管工具结果：{tool}",
+    "No hosted agent events yet.": "暂无托管智能体事件。",
+    "Hosted agent failed: {error}": "托管智能体失败：{error}",
+    "Hosted agent finished": "托管智能体已完成"
   },
   "ja": {
     "Self-hosted workspace": "セルフホストワークスペース",
@@ -61,7 +73,19 @@
     "This action is not included in your current plan.": "現在のプランにはこの操作が含まれていません。",
     "Your plan supports a lower resolution for this model.": "現在のプランでは、このモデルはより低い解像度のみサポートされています。",
     "Billing limit reached. Try again later or contact your administrator.": "請求上限に達しました。しばらくしてから再試行するか、管理者にお問い合わせください。",
-    "Self-hosted plan": "セルフホストプラン"
+    "Self-hosted plan": "セルフホストプラン",
+    "Hosted agent": "ホスト型エージェント",
+    "Describe the video you want to produce": "作成したい動画を説明してください",
+    "Reference video link (optional)": "参考動画リンク（任意）",
+    "Start hosted agent": "ホスト型エージェントを開始",
+    "Hosted agent is starting": "ホスト型エージェントを起動しています",
+    "Cancel hosted run": "ホスト実行をキャンセル",
+    "Hosted agent status: {status}": "ホスト型エージェントの状態：{status}",
+    "Hosted tool call: {tool}": "ホストツール呼び出し：{tool}",
+    "Hosted tool result: {tool}": "ホストツール結果：{tool}",
+    "No hosted agent events yet.": "ホスト型エージェントのイベントはまだありません。",
+    "Hosted agent failed: {error}": "ホスト型エージェントが失敗しました：{error}",
+    "Hosted agent finished": "ホスト型エージェントが完了しました"
   },
   "ko": {
     "Self-hosted workspace": "셀프 호스팅 워크스페이스",
@@ -93,7 +117,19 @@
     "This action is not included in your current plan.": "현재 플랜에는 이 작업이 포함되어 있지 않습니다.",
     "Your plan supports a lower resolution for this model.": "현재 플랜에서는 이 모델에 대해 더 낮은 해상도만 지원됩니다.",
     "Billing limit reached. Try again later or contact your administrator.": "과금 한도에 도달했습니다. 나중에 다시 시도하거나 관리자에게 문의하세요.",
-    "Self-hosted plan": "셀프 호스팅 플랜"
+    "Self-hosted plan": "셀프 호스팅 플랜",
+    "Hosted agent": "호스팅 에이전트",
+    "Describe the video you want to produce": "만들고 싶은 영상을 설명하세요",
+    "Reference video link (optional)": "참조 영상 링크(선택 사항)",
+    "Start hosted agent": "호스팅 에이전트 시작",
+    "Hosted agent is starting": "호스팅 에이전트를 시작하는 중",
+    "Cancel hosted run": "호스팅 실행 취소",
+    "Hosted agent status: {status}": "호스팅 에이전트 상태: {status}",
+    "Hosted tool call: {tool}": "호스팅 도구 호출: {tool}",
+    "Hosted tool result: {tool}": "호스팅 도구 결과: {tool}",
+    "No hosted agent events yet.": "아직 호스팅 에이전트 이벤트가 없습니다.",
+    "Hosted agent failed: {error}": "호스팅 에이전트 실패: {error}",
+    "Hosted agent finished": "호스팅 에이전트 완료"
   },
   "de": {
     "Self-hosted workspace": "Selbstgehosteter Arbeitsbereich",
@@ -125,7 +161,19 @@
     "This action is not included in your current plan.": "Diese Aktion ist in Ihrem aktuellen Plan nicht enthalten.",
     "Your plan supports a lower resolution for this model.": "Ihr Plan unterstützt für dieses Modell nur eine niedrigere Auflösung.",
     "Billing limit reached. Try again later or contact your administrator.": "Abrechnungslimit erreicht. Versuchen Sie es später erneut oder wenden Sie sich an Ihren Administrator.",
-    "Self-hosted plan": "Selbstgehosteter Plan"
+    "Self-hosted plan": "Selbstgehosteter Plan",
+    "Hosted agent": "Gehosteter Agent",
+    "Describe the video you want to produce": "Beschreibe das Video, das du erstellen möchtest",
+    "Reference video link (optional)": "Referenzvideo-Link (optional)",
+    "Start hosted agent": "Gehosteten Agenten starten",
+    "Hosted agent is starting": "Gehosteter Agent wird gestartet",
+    "Cancel hosted run": "Gehosteten Lauf abbrechen",
+    "Hosted agent status: {status}": "Status des gehosteten Agenten: {status}",
+    "Hosted tool call: {tool}": "Aufruf des gehosteten Tools: {tool}",
+    "Hosted tool result: {tool}": "Ergebnis des gehosteten Tools: {tool}",
+    "No hosted agent events yet.": "Noch keine Ereignisse des gehosteten Agenten.",
+    "Hosted agent failed: {error}": "Gehosteter Agent fehlgeschlagen: {error}",
+    "Hosted agent finished": "Gehosteter Agent abgeschlossen"
   },
   "fr": {
     "Self-hosted workspace": "Espace de travail auto-hébergé",
@@ -157,7 +205,19 @@
     "This action is not included in your current plan.": "Cette action n’est pas incluse dans votre forfait actuel.",
     "Your plan supports a lower resolution for this model.": "Votre forfait prend en charge une résolution inférieure pour ce modèle.",
     "Billing limit reached. Try again later or contact your administrator.": "Limite de facturation atteinte. Réessayez plus tard ou contactez votre administrateur.",
-    "Self-hosted plan": "Forfait auto-hébergé"
+    "Self-hosted plan": "Forfait auto-hébergé",
+    "Hosted agent": "Agent hébergé",
+    "Describe the video you want to produce": "Décrivez la vidéo que vous souhaitez produire",
+    "Reference video link (optional)": "Lien de la vidéo de référence (facultatif)",
+    "Start hosted agent": "Démarrer l'agent hébergé",
+    "Hosted agent is starting": "L'agent hébergé démarre",
+    "Cancel hosted run": "Annuler l'exécution hébergée",
+    "Hosted agent status: {status}": "État de l'agent hébergé : {status}",
+    "Hosted tool call: {tool}": "Appel d'outil hébergé : {tool}",
+    "Hosted tool result: {tool}": "Résultat de l'outil hébergé : {tool}",
+    "No hosted agent events yet.": "Aucun événement de l'agent hébergé pour l'instant.",
+    "Hosted agent failed: {error}": "L'agent hébergé a échoué : {error}",
+    "Hosted agent finished": "Agent hébergé terminé"
   },
   "ru": {
     "Self-hosted workspace": "Самостоятельно размещённое рабочее пространство",
@@ -189,7 +249,19 @@
     "This action is not included in your current plan.": "Это действие не входит в ваш текущий тариф.",
     "Your plan supports a lower resolution for this model.": "Ваш тариф поддерживает только более низкое разрешение для этой модели.",
     "Billing limit reached. Try again later or contact your administrator.": "Достигнут лимит оплаты. Попробуйте позже или обратитесь к администратору.",
-    "Self-hosted plan": "Тариф для самостоятельно размещённого развёртывания"
+    "Self-hosted plan": "Тариф для самостоятельно размещённого развёртывания",
+    "Hosted agent": "Хостинговый агент",
+    "Describe the video you want to produce": "Опишите видео, которое хотите создать",
+    "Reference video link (optional)": "Ссылка на референсное видео (необязательно)",
+    "Start hosted agent": "Запустить хостингового агента",
+    "Hosted agent is starting": "Хостинговый агент запускается",
+    "Cancel hosted run": "Отменить хостинговый запуск",
+    "Hosted agent status: {status}": "Статус хостингового агента: {status}",
+    "Hosted tool call: {tool}": "Вызов хостингового инструмента: {tool}",
+    "Hosted tool result: {tool}": "Результат хостингового инструмента: {tool}",
+    "No hosted agent events yet.": "Событий хостингового агента пока нет.",
+    "Hosted agent failed: {error}": "Хостинговый агент завершился с ошибкой: {error}",
+    "Hosted agent finished": "Хостинговый агент завершил работу"
   },
   "es": {
     "Self-hosted workspace": "Espacio de trabajo autoalojado",
@@ -221,7 +293,19 @@
     "This action is not included in your current plan.": "Esta acción no está incluida en tu plan actual.",
     "Your plan supports a lower resolution for this model.": "Tu plan admite una resolución inferior para este modelo.",
     "Billing limit reached. Try again later or contact your administrator.": "Se alcanzó el límite de facturación. Inténtalo más tarde o contacta con tu administrador.",
-    "Self-hosted plan": "Plan autoalojado"
+    "Self-hosted plan": "Plan autoalojado",
+    "Hosted agent": "Agente alojado",
+    "Describe the video you want to produce": "Describe el video que quieres producir",
+    "Reference video link (optional)": "Enlace del video de referencia (opcional)",
+    "Start hosted agent": "Iniciar agente alojado",
+    "Hosted agent is starting": "El agente alojado está iniciando",
+    "Cancel hosted run": "Cancelar ejecución alojada",
+    "Hosted agent status: {status}": "Estado del agente alojado: {status}",
+    "Hosted tool call: {tool}": "Llamada de herramienta alojada: {tool}",
+    "Hosted tool result: {tool}": "Resultado de la herramienta alojada: {tool}",
+    "No hosted agent events yet.": "Aún no hay eventos del agente alojado.",
+    "Hosted agent failed: {error}": "El agente alojado falló: {error}",
+    "Hosted agent finished": "Agente alojado finalizado"
   },
   "pt-BR": {
     "Self-hosted workspace": "Workspace auto-hospedado",
@@ -253,7 +337,19 @@
     "This action is not included in your current plan.": "Esta ação não está incluída no seu plano atual.",
     "Your plan supports a lower resolution for this model.": "Seu plano oferece suporte apenas a uma resolução menor para este modelo.",
     "Billing limit reached. Try again later or contact your administrator.": "Limite de faturamento atingido. Tente novamente mais tarde ou entre em contato com o administrador.",
-    "Self-hosted plan": "Plano auto-hospedado"
+    "Self-hosted plan": "Plano auto-hospedado",
+    "Hosted agent": "Agente hospedado",
+    "Describe the video you want to produce": "Descreva o vídeo que deseja produzir",
+    "Reference video link (optional)": "Link do vídeo de referência (opcional)",
+    "Start hosted agent": "Iniciar agente hospedado",
+    "Hosted agent is starting": "O agente hospedado está iniciando",
+    "Cancel hosted run": "Cancelar execução hospedada",
+    "Hosted agent status: {status}": "Status do agente hospedado: {status}",
+    "Hosted tool call: {tool}": "Chamada de ferramenta hospedada: {tool}",
+    "Hosted tool result: {tool}": "Resultado da ferramenta hospedada: {tool}",
+    "No hosted agent events yet.": "Ainda não há eventos do agente hospedado.",
+    "Hosted agent failed: {error}": "O agente hospedado falhou: {error}",
+    "Hosted agent finished": "Agente hospedado concluído"
   },
   "it": {
     "Self-hosted workspace": "Workspace self-hosted",
@@ -285,7 +381,19 @@
     "This action is not included in your current plan.": "Questa azione non è inclusa nel tuo piano attuale.",
     "Your plan supports a lower resolution for this model.": "Il tuo piano supporta una risoluzione inferiore per questo modello.",
     "Billing limit reached. Try again later or contact your administrator.": "Limite di fatturazione raggiunto. Riprova più tardi o contatta l’amministratore.",
-    "Self-hosted plan": "Piano self-hosted"
+    "Self-hosted plan": "Piano self-hosted",
+    "Hosted agent": "Agente ospitato",
+    "Describe the video you want to produce": "Descrivi il video che vuoi produrre",
+    "Reference video link (optional)": "Link del video di riferimento (facoltativo)",
+    "Start hosted agent": "Avvia agente ospitato",
+    "Hosted agent is starting": "L'agente ospitato si sta avviando",
+    "Cancel hosted run": "Annulla esecuzione ospitata",
+    "Hosted agent status: {status}": "Stato dell'agente ospitato: {status}",
+    "Hosted tool call: {tool}": "Chiamata allo strumento ospitato: {tool}",
+    "Hosted tool result: {tool}": "Risultato dello strumento ospitato: {tool}",
+    "No hosted agent events yet.": "Ancora nessun evento dell'agente ospitato.",
+    "Hosted agent failed: {error}": "L'agente ospitato non è riuscito: {error}",
+    "Hosted agent finished": "Agente ospitato completato"
   },
   "tr": {
     "Self-hosted workspace": "Kendi barındırılan çalışma alanı",
@@ -317,6 +425,18 @@
     "This action is not included in your current plan.": "Bu işlem mevcut planınıza dahil değil.",
     "Your plan supports a lower resolution for this model.": "Planınız bu model için daha düşük bir çözünürlüğü destekliyor.",
     "Billing limit reached. Try again later or contact your administrator.": "Faturalandırma limitine ulaşıldı. Daha sonra tekrar deneyin veya yöneticinizle iletişime geçin.",
-    "Self-hosted plan": "Kendi barındırılan plan"
+    "Self-hosted plan": "Kendi barındırılan plan",
+    "Hosted agent": "Barındırılan ajan",
+    "Describe the video you want to produce": "Üretmek istediğiniz videoyu açıklayın",
+    "Reference video link (optional)": "Referans video bağlantısı (isteğe bağlı)",
+    "Start hosted agent": "Barındırılan ajanı başlat",
+    "Hosted agent is starting": "Barındırılan ajan başlatılıyor",
+    "Cancel hosted run": "Barındırılan çalıştırmayı iptal et",
+    "Hosted agent status: {status}": "Barındırılan ajan durumu: {status}",
+    "Hosted tool call: {tool}": "Barındırılan araç çağrısı: {tool}",
+    "Hosted tool result: {tool}": "Barındırılan araç sonucu: {tool}",
+    "No hosted agent events yet.": "Henüz barındırılan ajan olayı yok.",
+    "Hosted agent failed: {error}": "Barındırılan ajan başarısız oldu: {error}",
+    "Hosted agent finished": "Barındırılan ajan tamamlandı"
   }
 }

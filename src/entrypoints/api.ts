@@ -160,6 +160,10 @@ import { PaymentsService } from '../billing/payments/service.ts';
 import { createPaymentProviderRegistryFromConfig } from '../billing/payments/registry.ts';
 import { createPaymentPublicRoutes } from '../billing/payments/routes.ts';
 import { createAdminBillingRoutes } from '../admin/billing.ts';
+import { createAgentRoutes, createAgentInternalRoutes } from '../agent/routes.ts';
+import { MemoryAgentEventStore, RedisAgentEventStore, type AgentEventStore } from '../agent/stream.ts';
+import { createPgAgentStore, type AgentStore } from '../agent/store.ts';
+import { BullAgentRunQueue, type AgentRunQueue } from '../agent/queue.ts';
 import { createOnboardingRoutes } from '../routes/onboarding.ts';
 import { renderCloudInstallGuide } from '../services/cloud-onboarding.ts';
 import { createProjectsRouter } from '../routes/projects.ts';
@@ -394,6 +398,9 @@ export interface CreateApiAppDeps {
   readonly providerCredentials?: ProviderCredentialService;
   readonly billing?: BillingService;
   readonly payments?: PaymentsService;
+  readonly agentStore?: AgentStore;
+  readonly agentEvents?: AgentEventStore;
+  readonly agentQueue?: AgentRunQueue;
   readonly trackingEnv?: NodeJS.ProcessEnv;
   readonly trackingOptions?: CloudTrackingOptions;
   readonly runtimeRoot?: string;
@@ -2518,6 +2525,9 @@ export function createApiApp(deps: CreateApiAppDeps): {
     ...(billing ? { billing } : {}),
     ...(payments ? { payments } : {}),
   };
+  const agentStore = deps.agentStore ?? (config.SAAS_AGENT_ENABLED ? createPgAgentStore(db) : undefined);
+  const agentEvents = deps.agentEvents ?? (config.SAAS_AGENT_ENABLED ? new MemoryAgentEventStore() : undefined);
+  const agentQueue = deps.agentQueue;
 
   // AMR identity is legacy cloud wiring: only auto-construct it when explicitly enabled.
   const amrIdentity =
@@ -3438,6 +3448,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.use('/motion-api/account/*', authWithWelcome);
   app.use('/motion-api/billing/*', authWithWelcome);
   app.use('/motion-api/admin/*', authWithWelcome);
+  app.use('/motion-api/agent/*', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers', authWithWelcome);
   app.use('/motion-api/workspaces/current/providers/*', authWithWelcome);
 
@@ -3495,6 +3506,30 @@ export function createApiApp(deps: CreateApiAppDeps): {
   if (billing) app.route('/motion-api', createBillingRoutes({ billing, ...(payments ? { payments } : {}) }));
   if (payments) app.route('/motion-api', createPaymentPublicRoutes({ payments }));
   if (billing) app.route('/motion-api', createAdminBillingRoutes({ billing, ...(payments ? { payments } : {}) }));
+  if (config.SAAS_AGENT_ENABLED && agentStore && agentEvents) {
+    app.route('/motion-api', createAgentRoutes({
+      config,
+      store: agentStore,
+      events: agentEvents,
+      ...(agentQueue ? { queue: agentQueue } : {}),
+      ...(billing ? { billing } : {}),
+      verifyProject: async (workspaceId, projectId) => {
+        const rows = await (db as unknown as {
+          select: (fields: Record<string, unknown>) => {
+            from: (table: unknown) => {
+              where: (condition: unknown) => { limit: (n: number) => Promise<unknown[]> };
+            };
+          };
+        })
+          .select({ id: projects.id })
+          .from(projects)
+          .where(and(eq(projects.id, projectId), eq(projects.workspaceId, workspaceId)))
+          .limit(1);
+        return rows.length > 0;
+      },
+    }));
+    app.route('/motion-api', createAgentInternalRoutes({ config, store: agentStore, dispatcher: mcpDispatcher }));
+  }
   app.route(
     '/motion-api/models',
     createModelRoutes({
@@ -3838,7 +3873,7 @@ export function createApiApp(deps: CreateApiAppDeps): {
       const pricingUrlMeta = config.OPENDESIGN_PRICING_URL
         ? `<meta name="openmotion-pricing-url" content="${escapeMetaAttr(config.OPENDESIGN_PRICING_URL)}">`
         : '';
-      const saasUiMeta = `<meta name="openmotion-saas-ui" content="promos=${config.SAAS_PROMOS_ENABLED ? '1' : '0'};one-tap=${config.AMR_ENABLED ? '1' : '0'}">`;
+      const saasUiMeta = `<meta name="openmotion-saas-ui" content="promos=${config.SAAS_PROMOS_ENABLED ? '1' : '0'};one-tap=${config.AMR_ENABLED ? '1' : '0'};agent=${config.SAAS_AGENT_ENABLED ? '1' : '0'}">`;
       const siteNameMeta = config.SITE_NAME
         ? `<meta name="openmotion-site-name" content="${escapeMetaAttr(config.SITE_NAME)}">`
         : '';
@@ -3989,6 +4024,10 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
       logger.warn('Billing seed skipped', { error: error instanceof Error ? error.message : String(error) });
     }
   }
+  const agentQueue = config.SAAS_AGENT_ENABLED ? new BullAgentRunQueue(config.REDIS_URL) : undefined;
+  if (agentQueue) shutdown.register('agent-run-queue', () => agentQueue.close());
+  const agentStore = config.SAAS_AGENT_ENABLED ? createPgAgentStore(dbHandle.db) : undefined;
+  const agentEvents = config.SAAS_AGENT_ENABLED ? new RedisAgentEventStore(redisCmd) : undefined;
   const { app, services, cloudTracking } = createApiApp({
     config,
     db: dbHandle.db,
@@ -3996,6 +4035,9 @@ export async function startApiServer(options: StartApiServerOptions = {}): Promi
     queues,
     eventBus,
     ...(billingService ? { billing: billingService } : {}),
+    ...(agentStore ? { agentStore } : {}),
+    ...(agentEvents ? { agentEvents } : {}),
+    ...(agentQueue ? { agentQueue } : {}),
     hotTextCache,
     catalogFilmstripBakeState,
     rateLimiter,

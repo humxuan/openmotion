@@ -1,4 +1,6 @@
 import { useI18n } from '../i18n/I18n';
+import { AgentChatPanel } from './AgentChatPanel';
+import { saasAgentEnabled } from './flags';
 
 /**
  * Example entry for the Studio SaaS adapter layer.
@@ -19,6 +21,7 @@ export function SaasScaffoldPage() {
           {t('The SaaS adapter layer is connected. Billing, provider, and hosted agent surfaces will appear here in later phases.')}
         </p>
       </div>
+      {saasAgentEnabled() ? <AgentChatPanel /> : null}
     </section>
   );
 }
