@@ -12,6 +12,7 @@ A single multi-target [Dockerfile](Dockerfile) (`node:26.11.1-bookworm-slim`, ma
 | `worker-media` | Node.js + `ffmpeg` / `ffprobe` (**no Chromium**) | BullMQ `media-ingest`, `media-generate`, and two-phase `blob-gc` worker (`WORKER_ROLE=media`). |
 | `worker-render` | Node.js + `chromium` + `ffmpeg` + Noto fonts + `/app/fonts/` | Isolated BullMQ `render-export` worker (`WORKER_ROLE=render`) with ephemeral `/tmp` hydration and strict env stripping. |
 | `catalog-sync` | Node.js + `template-library/` + `library/templates/catalog/` | One-shot Job syncing built-in and repository templates into S3 CAS (`catalog/blobs/{sha256}`) and PostgreSQL. |
+| `worker-agent` | Node.js + `ffmpeg`/`ffprobe` | Hosted agent worker (`WORKER_ROLE=agent`): LLM tool loop, reference video download/transcode/ASR/keyframes and billing settlement. Enable with `SAAS_AGENT_ENABLED=true`; requires `SERVICE_TOKEN_SECRET` shared with `api`. |
 
 Both `api` and `worker-render` bake the exact same `/app/fonts/` catalog (bundled Studio/template fonts and Noto Core/CJK/Color Emoji) so preview typography matches headless Chromium exports without placing browser or media binaries on `api`.
 
@@ -52,6 +53,20 @@ Prometheus scraping at `GET /metrics` on each pod. The listener binds all IPv4
 interfaces without authentication. Keep it off public ingress. Missing or stale
 samples return 503. Compare allocated bytes with the configured volume size,
 alert on missing samples separately, and allow for files deleted between scans.
+
+## Self-Hosted SaaS Layer (S2-S6)
+
+The fork ships the self-hosted SaaS billing, payment, hosted-agent, admin, notification and compliance modules behind flags that default to `false`:
+
+| Flag | Scope |
+| --- | --- |
+| `SAAS_BILLING_ENABLED` | Credit ledger, subscriptions, entitlements, cost caps and `/motion-api/billing/*` |
+| `SAAS_PAYMENTS_ENABLED` | WeChat Pay / Alipay checkout, callbacks, fulfillment, refunds and reconciliation |
+| `SAAS_AGENT_ENABLED` | Hosted agent API + `worker-agent` (also requires `worker-agent` service and `SERVICE_TOKEN_SECRET`) |
+| `SAAS_ADMIN_ENABLED` | Admin console routes, audit logs, workspace suspension gate and Studio admin panel |
+| `SAAS_NOTIFICATIONS_ENABLED` | Notification center, preferences and email outbox (`SMTP_*` / `MAIL_PROVIDER`) |
+
+Deployment artifacts include the `worker-agent` image target/Compose service, Kubernetes Deployment + HPA (`deploy/k8s/worker-agent-*.yaml`), zero-trust network policies, Prometheus/Grafana/Loki configs under `deploy/observability/`, and backup/restore drill scripts under `scripts/ops/`. See `docs/saas/OPS-RUNBOOK.md` and `docs/saas/COMPLIANCE.md` for enablement, secrets, SMTP/DNS and acceptance steps.
 
 ## Local Docker Compose Quick Start (`AUTH_MODE=dev`)
 

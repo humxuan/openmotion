@@ -18,6 +18,8 @@ resources:
   - worker-media-deployment.yaml
   - worker-render-deployment.yaml
   - worker-render-keda.yaml
+  - worker-agent-deployment.yaml
+  - worker-agent-hpa.yaml
   - networkpolicy.yaml
 
 labels:
@@ -33,4 +35,6 @@ images:
   - name: ghcr.io/nexu-io/openmotion-worker-render
     newTag: latest
   - name: ghcr.io/nexu-io/openmotion-catalog-sync
+    newTag: latest
+  - name: ghcr.io/nexu-io/openmotion-worker-agent
     newTag: latest

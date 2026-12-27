@@ -187,6 +187,22 @@ ENTRYPOINT ["tini", "--"]
 CMD ["node", "--experimental-strip-types", "src/entrypoints/worker.ts"]
 
 # -----------------------------------------------------------------------------
+# Target 2b: worker-agent — hosted agent runtime (LLM tool loop, reference ingest)
+# Reuses worker-media for ffmpeg/ffprobe (reference video transcode, ASR WAV, frames).
+# -----------------------------------------------------------------------------
+FROM worker-media AS worker-agent
+
+ENV NODE_ENV=production \
+    WORKER_ROLE=agent \
+    AGENT_CONCURRENCY=1 \
+    HOME=/tmp \
+    TMPDIR=/tmp
+
+USER node
+ENTRYPOINT ["tini", "--"]
+CMD ["node", "--experimental-strip-types", "src/entrypoints/agent-worker.ts"]
+
+# -----------------------------------------------------------------------------
 # Target 3: worker-render — isolated headless Chromium + FFmpeg export pool
 # -----------------------------------------------------------------------------
 FROM prod-base AS worker-render

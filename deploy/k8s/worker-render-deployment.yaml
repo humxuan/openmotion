@@ -163,6 +163,36 @@ spec:
                   name: openmotion-config
                   key: OPENMOTION_TRACERT_ENDPOINT
                   optional: true
+            - name: SAAS_BILLING_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: SAAS_BILLING_ENABLED
+                  optional: true
+            - name: AI_CONTENT_LABELING_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: AI_CONTENT_LABELING_ENABLED
+                  optional: true
+            - name: AI_LABEL_TEXT
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: AI_LABEL_TEXT
+                  optional: true
+            - name: AI_LABEL_PRODUCER
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: AI_LABEL_PRODUCER
+                  optional: true
+            - name: AI_LABEL_VIDEO_WATERMARK
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: AI_LABEL_VIDEO_WATERMARK
+                  optional: true
           resources:
             requests:
               cpu: "2000m"

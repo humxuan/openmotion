@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { hasMinRole, hasScope } from '../contracts/auth.ts';
 import { isCloudError } from '../contracts/errors.ts';
 import type { AuthEnv } from '../auth/middleware.ts';
+import type { AuthContext } from '../contracts/auth.ts';
 import { assertScope, getAuthContext } from '../auth/middleware.ts';
 import { ProviderCryptoError } from './crypto.ts';
 import {
@@ -12,6 +13,8 @@ import {
 
 export interface ProviderRoutesDeps {
   readonly credentials: ProviderCredentialService;
+  /** Platform-level provider keys must be gated by platform admin when the admin service is enabled. */
+  readonly authorizePlatform?: (auth: AuthContext) => void | Promise<void>;
 }
 
 function errorResponse(c: { json: (body: unknown, status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503) => Response }, error: unknown): Response {
@@ -122,12 +125,30 @@ export function createProviderRoutes(deps: ProviderRoutesDeps): Hono<AuthEnv> {
     try {
       const auth = getAuthContext(c);
       assertScope(auth, 'assets:read');
-      if (!hasMinRole(auth, 'owner') || !hasScope(auth, 'workspace:admin')) {
+      if (deps.authorizePlatform) {
+        await deps.authorizePlatform(auth);
+      } else if (!hasMinRole(auth, 'owner') || !hasScope(auth, 'workspace:admin')) {
         return c.json({ code: 'FORBIDDEN', error: 'Managing platform provider credentials requires the workspace owner role.' }, 403);
       }
       const body = parseCredentialBody(await c.req.json().catch(() => null));
       const provider = await deps.credentials.upsert({ workspaceId: null }, c.req.param('provider'), body, auth.userId);
       return c.json({ provider });
+    } catch (error) {
+      return errorResponse(c, error);
+    }
+  });
+
+  app.delete('/models/providers/:provider', async (c) => {
+    try {
+      const auth = getAuthContext(c);
+      assertScope(auth, 'assets:read');
+      if (deps.authorizePlatform) {
+        await deps.authorizePlatform(auth);
+      } else if (!hasMinRole(auth, 'owner') || !hasScope(auth, 'workspace:admin')) {
+        return c.json({ code: 'FORBIDDEN', error: 'Managing platform provider credentials requires the workspace owner role.' }, 403);
+      }
+      const deleted = await deps.credentials.remove({ workspaceId: null }, c.req.param('provider'));
+      return c.json({ ok: true, deleted });
     } catch (error) {
       return errorResponse(c, error);
     }

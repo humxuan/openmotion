@@ -48,6 +48,7 @@ test('SaaS flags default off and merge into the application config', () => {
     PROVIDER_ENCRYPTION_KEY_VERSION: 1,
     PROVIDER_KILL_SWITCH: false,
     CREDIT_PLAN_GRANT_ROLLOVER: false,
+    AGENT_REFERENCE_INGEST_ENABLED: true,
     SMTP_SECURE: true,
     SMTP_REQUIRE_TLS: true,
     AI_CONTENT_LABELING_ENABLED: true,

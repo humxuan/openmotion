@@ -136,6 +136,13 @@ export const saasEnvSchema = z.object({
   AGENT_HOLD_CREDITS: optionalInt,
   AGENT_CONCURRENCY: optionalInt,
   AGENT_API_BASE_URL: optionalUrl,
+  // AG-4 reference media ingest in the agent worker (SSRF-safe download, ASR, keyframes)
+  AGENT_REFERENCE_INGEST_ENABLED: booleanEnv.default(true),
+  AGENT_REFERENCE_MAX_BYTES: optionalInt,
+  AGENT_REFERENCE_KEYFRAMES: optionalInt,
+  AGENT_REFERENCE_TIMEOUT_MS: optionalInt,
+  AGENT_ASR_MODEL: optionalString,
+  AGENT_REFERENCE_LANGUAGE: optionalString,
   SERVICE_TOKEN_SECRET: optionalString,
   SERVICE_TOKEN_TTL_SEC: optionalInt,
 

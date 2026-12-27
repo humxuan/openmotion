@@ -155,3 +155,12 @@ node --env-file=.env.local --experimental-strip-types src/db/migrate.ts
 ## 7. 尚未包含 / 运营待办
 
 S6 代码与配置项已落地（管理后台、通知邮件、内容安全、AI 标识、可观测性、备份脚本、数据请求入口）。仍需运营/法务在部署环境完成：真实内容安全服务/词表配置；真实 SMTP 与 SPF/DKIM/DMARC 联调；Grafana/Loki/Prometheus/Sentry 实例部署与告警接收人；等保 2.0 定级备案与测评；PIPIA/数据出境结论；未成年人保护流程；季度恢复演练执行与记录留存；图形验证码/渠道风控账号配置。
+
+
+## 8. 托管 Agent 参考视频 ingest 与 worker-agent
+
+- `worker-agent`（`WORKER_ROLE=agent` 或 `npm run worker:agent` / Compose `worker-agent` / K8s `openmotion-worker-agent`）消费 `agent-run` 队列。镜像/进程需要 `ffmpeg`/`ffprobe` 以支持参考视频探测、音频抽取和关键帧抽取；缺少 ffmpeg 时 ingest 自动降级为仅下载并输出告警（`audio_extract_*`/`keyframe_*`），不会阻断运行。
+- 参考视频链接在创建 run 时与 worker 内两次做 SSRF 校验；`ReferenceIngestor` 下载到临时目录（默认最大 500 MB、3 次重定向、5 分钟总超时），用 `ffprobe` 探测，抽取 16 kHz 单声道 WAV 经网关 `transcribeAudio` 做 ASR（默认路由 `self-hosted:faster-whisper-large-v3`，可用 `AGENT_ASR_MODEL` 指定，如 mock 环境 `mock:whisper`），转写文本经内容审核后注入首轮 prompt；视频均匀抽取最多 `AGENT_REFERENCE_KEYFRAMES`（默认 6，最大 12）帧写入 `workspaces/{workspaceId}/agent-runs/{runId}/reference/frame-N.jpg`。
+- 关键环境变量：`AGENT_REFERENCE_INGEST_ENABLED`（默认 true）、`AGENT_REFERENCE_MAX_BYTES`、`AGENT_REFERENCE_KEYFRAMES`、`AGENT_REFERENCE_TIMEOUT_MS`、`AGENT_ASR_MODEL`、`AGENT_REFERENCE_LANGUAGE`；模型与 ASR 渠道凭据可用平台密钥或租户 BYOK；`SERVICE_TOKEN_SECRET` 必须在 api 与 worker-agent 间一致（≥16 字符）。
+- 结果：`GET /motion-api/agent/runs/:id` 的 `run.result.reference` 与 `run.options.referenceIngest` 包含媒体元数据、转写摘要、关键帧 S3 key/哈希与告警；`steps` 中会出现 `stepType=ingest`；SSE 会收到 `job.update`（`stage=reference_ingest`, `status=running|completed|failed`）。失败原因映射：辱骂/违规内容 → `content_blocked`，非法 URL → `agent_invalid_argument`，下载/媒体处理失败 → `agent_ingest_failed` 并释放冻结。
+- 运维检查：K8s `openmotion-worker-agent` 已加入零信任出站策略（DNS/PG/Redis/S3/API 4173/公网 443）；Compose 中 `worker-agent` 依赖 `api` 启动并透传 OpenAI 兼容/渠道变量（如需真实渠道，请在 `deploy/.env` 补充对应渠道 Key 或让租户使用 BYOK）。本地/临时联调可用 `PROVIDER_MOCK_ENABLED=true`、`AGENT_ASR_MODEL=mock:whisper`。

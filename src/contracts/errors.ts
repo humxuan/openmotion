@@ -31,6 +31,7 @@ export const CLOUD_ERROR_CODES = [
   'BLOB_GC_IN_PROGRESS',
   'TEMPLATE_NOT_COPYABLE',
   'TEMPLATE_MEDIA_UNAVAILABLE',
+  'REFERENCE_INGEST_FAILED',
 ] as const;
 
 export type CloudErrorCode = (typeof CLOUD_ERROR_CODES)[number];
@@ -129,6 +130,8 @@ export function defaultStatusForErrorCode(code: CloudErrorCode): number {
     case 'TEMPLATE_NOT_COPYABLE':
     case 'TEMPLATE_MEDIA_UNAVAILABLE':
       return 400;
+    case 'REFERENCE_INGEST_FAILED':
+      return 422;
   }
 }
 

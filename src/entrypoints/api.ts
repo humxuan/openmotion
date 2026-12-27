@@ -3622,7 +3622,16 @@ export function createApiApp(deps: CreateApiAppDeps): {
   app.route('/', createArchivesRouter({ archives }));
   app.route(httpPaths.assetsMount, createAssetRoutes({ assetService: assets }));
   app.route('/motion-api', createExportRoutes({ exportService: exportsService }));
-  app.route('/motion-api', createProviderRoutes({ credentials: credentialService }));
+  app.route('/motion-api', createProviderRoutes({
+    credentials: credentialService,
+    ...(admin ? {
+      authorizePlatform: (auth: AuthContext) => {
+        if (!admin.isPlatformAdmin(auth)) {
+          throw new CloudError('FORBIDDEN', 'Platform administrator access is required to manage platform provider keys.');
+        }
+      },
+    } : {}),
+  }));
   if (billing) app.route('/motion-api', createBillingRoutes({ billing, ...(payments ? { payments } : {}), captcha }));
   if (payments) app.route('/motion-api', createPaymentPublicRoutes({ payments }));
   if (billing) {

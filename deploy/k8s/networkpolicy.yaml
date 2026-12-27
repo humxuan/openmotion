@@ -307,3 +307,81 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+
+---
+# worker-agent: NO ingress. Egress to DNS, Postgres, Redis, S3, the API service
+# (tool endpoint on port 4173), and public HTTPS for model providers + reference URL ingest.
+# Private/metadata CIDRs are blocked except the explicit in-cluster API service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openmotion-worker-agent
+  namespace: openmotion
+  labels:
+    app.kubernetes.io/name: openmotion-worker-agent
+    app.kubernetes.io/component: worker-agent
+    app.kubernetes.io/part-of: openmotion
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: openmotion-worker-agent
+      app.kubernetes.io/component: worker-agent
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: redis
+      ports:
+        - protocol: TCP
+          port: 6379
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: s3
+      ports:
+        - protocol: TCP
+          port: 9000
+    # Internal agent tool endpoint (POST /motion-api/internal/agent/tools)
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: openmotion-api
+      ports:
+        - protocol: TCP
+          port: 4173
+    # Public HTTPS only (model providers, reference media URL fetch) — blocks RFC1918 & 169.254.0.0/16
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 443

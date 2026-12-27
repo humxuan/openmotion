@@ -1,6 +1,7 @@
 import type { ChatMessage, LlmChatInput, ToolSpec } from '../providers/types.ts';
 import type { BillingService } from '../billing/service.ts';
 import { isBillingError } from '../billing/errors.ts';
+import { isCloudError } from '../contracts/errors.ts';
 import type { AppConfig } from '../infra/config.ts';
 import type { GatewayCallContext } from '../services/model-gateway.ts';
 import { AgentError, isAgentError } from './errors.ts';
@@ -11,12 +12,17 @@ import {
 import type { AgentEventStore, AgentEventType, AgentRunEvent } from './stream.ts';
 import type { AgentRunRow, AgentStore } from './store.ts';
 import { summarizeToolValue, type AgentToolDef, type AgentToolResult, type AgentToolRuntime } from './tools.ts';
+import {
+  formatReferenceIngestForPrompt, summarizeReferenceIngest,
+  type ReferenceIngestResult, type ReferenceIngestor,
+} from './reference-ingest.ts';
 
 export interface AgentRunnerOptions {
   readonly store: AgentStore;
   readonly events: AgentEventStore;
   readonly llm: AgentLlmPort;
   readonly tools: AgentToolRuntime;
+  readonly referenceIngestor?: Pick<ReferenceIngestor, 'ingest'>;
   readonly billing?: BillingService | null;
   readonly config?: Partial<AppConfig>;
   readonly now?: () => Date;
@@ -107,6 +113,7 @@ export class AgentRunner {
   private readonly events: AgentEventStore;
   private readonly llm: AgentLlmPort;
   private readonly tools: AgentToolRuntime;
+  private readonly referenceIngestor?: Pick<ReferenceIngestor, 'ingest'>;
   private readonly billing?: BillingService | null;
   private readonly config: Partial<AppConfig>;
   private readonly nowFn: () => Date;
@@ -119,6 +126,7 @@ export class AgentRunner {
     this.events = options.events;
     this.llm = options.llm;
     this.tools = options.tools;
+    this.referenceIngestor = options.referenceIngestor;
     this.billing = options.billing ?? null;
     this.config = options.config ?? {};
     this.nowFn = options.now ?? (() => new Date());
@@ -142,6 +150,14 @@ export class AgentRunner {
   private mapFailure(error: unknown): { code: string; message: string } {
     if (isAgentError(error)) return { code: error.code, message: error.message };
     if (isBillingError(error)) return { code: error.code, message: error.message };
+    if (isCloudError(error)) {
+      const code = error.code === 'CONTENT_BLOCKED'
+        ? 'content_blocked'
+        : error.code === 'SSRF_BLOCKED' || error.code === 'INVALID_ARGUMENT'
+          ? 'agent_invalid_argument'
+          : 'agent_ingest_failed';
+      return { code, message: error.message.slice(0, 300) };
+    }
     return {
       code: 'agent_failed',
       message: error instanceof Error ? error.message.slice(0, 300) : 'Agent run failed.',
@@ -201,12 +217,12 @@ export class AgentRunner {
     const referenceUrl = typeof run.options.referenceUrl === 'string' && run.options.referenceUrl.trim()
       ? run.options.referenceUrl.trim()
       : null;
-    const userPrompt = referenceUrl
+    const basePrompt = referenceUrl
       ? `${run.prompt}\n\nReference video URL (validated ingestion source): ${referenceUrl}`
       : run.prompt;
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt },
+      { role: 'user', content: basePrompt },
     ];
     const toolDefs: AgentToolDef[] = await this.tools.listTools();
     const toolByName = new Map(toolDefs.map(tool => [tool.name, tool]));
@@ -243,6 +259,7 @@ export class AgentRunner {
     let outputTokens = 0;
     let assistantText = '';
     let detectedProjectId: string | null = run.projectId;
+    let referenceSummary: Record<string, unknown> | undefined;
 
     const classifyInterruption = (error: unknown): AgentError | null => {
       if (interruptReason === 'canceled' || parent.signal.reason === 'canceled') {
@@ -271,6 +288,69 @@ export class AgentRunner {
     };
 
     try {
+      if (referenceUrl && this.referenceIngestor) {
+        const ingestStarted = Date.now();
+        await this.emit(run.id, { type: 'job.update', stage: 'reference_ingest', status: 'running', url: referenceUrl });
+        const ingestChild = childForCall();
+        let ingested: ReferenceIngestResult;
+        try {
+          ingested = await this.referenceIngestor.ingest({
+            workspaceId: run.workspaceId,
+            runId: run.id,
+            url: referenceUrl,
+            ...(run.userId ? { userId: run.userId } : {}),
+            ...(ingestChild.controller.signal ? { signal: ingestChild.controller.signal } : {}),
+          });
+        } catch (error) {
+          await this.emit(run.id, {
+            type: 'job.update',
+            stage: 'reference_ingest',
+            status: 'failed',
+            errorMessage: error instanceof Error ? error.message.slice(0, 300) : 'reference_ingest_failed',
+          });
+          throw error;
+        } finally {
+          ingestChild.cleanup();
+        }
+        if (parent.signal.aborted) {
+          throw new AgentInterrupted(interruptReason === 'wall_timeout' ? 'wall_timeout' : 'canceled');
+        }
+        referenceSummary = summarizeReferenceIngest(ingested);
+        messages[1] = { role: 'user', content: `${basePrompt}\n\n${formatReferenceIngestForPrompt(ingested)}` };
+        const ingestDuration = Date.now() - ingestStarted;
+        run = await this.store.updateRun(run.id, {
+          options: { ...run.options, referenceIngest: referenceSummary },
+        });
+        await this.store.insertStep({
+          runId: run.id,
+          stepIndex: stepIndex++,
+          stepType: 'ingest',
+          toolName: 'reference_media',
+          toolArgsSummary: { url: referenceUrl },
+          toolResultSummary: {
+            mimeType: ingested.mimeType,
+            durationSec: ingested.durationSec ?? null,
+            transcriptSegments: ingested.transcript.length,
+            transcriptChars: ingested.transcriptText.length,
+            keyframes: ingested.keyframes.length,
+            warnings: ingested.warnings.slice(0, 6),
+          },
+          durationMs: ingestDuration,
+        });
+        run = await this.store.updateRun(run.id, { stepCount: stepIndex });
+        await this.emit(run.id, {
+          type: 'job.update',
+          stage: 'reference_ingest',
+          status: 'completed',
+          mimeType: ingested.mimeType,
+          durationSec: ingested.durationSec ?? null,
+          transcriptSegments: ingested.transcript.length,
+          keyframes: ingested.keyframes.length,
+          warnings: ingested.warnings.length,
+          durationMs: ingestDuration,
+        });
+      }
+
       while (true) {
         if (parent.signal.aborted) throw new AgentInterrupted(
           interruptReason === 'wall_timeout' ? 'wall_timeout' : 'canceled',
@@ -344,6 +424,7 @@ export class AgentRunner {
             toolCalls: toolCallCount,
             usage: { inputTokens, outputTokens },
             ...(detectedProjectId ? { projectId: detectedProjectId } : {}),
+            ...(referenceSummary ? { reference: referenceSummary } : {}),
           };
           const succeeded = await this.store.updateRun(run.id, {
             status: 'succeeded',
@@ -486,6 +567,7 @@ export class AgentRunner {
         result: {
           ...(assistantText ? { partialText: assistantText } : {}),
           ...(detectedProjectId ? { projectId: detectedProjectId } : {}),
+          ...(referenceSummary ? { reference: referenceSummary } : {}),
         },
         finishedAt: this.now(),
       });

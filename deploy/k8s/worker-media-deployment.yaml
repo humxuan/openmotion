@@ -199,6 +199,102 @@ spec:
                   name: openmotion-config
                   key: OPENMOTION_TRACERT_ENDPOINT
                   optional: true
+            - name: SAAS_BILLING_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: SAAS_BILLING_ENABLED
+                  optional: true
+            - name: PROVIDER_ENCRYPTION_KEY_VERSION
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PROVIDER_ENCRYPTION_KEY_VERSION
+                  optional: true
+            - name: PROVIDER_MOCK_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PROVIDER_MOCK_ENABLED
+                  optional: true
+            - name: PROVIDER_KILL_SWITCH
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PROVIDER_KILL_SWITCH
+                  optional: true
+            - name: PROVIDER_DAILY_SPEND_CAP_MINOR
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: PROVIDER_DAILY_SPEND_CAP_MINOR
+                  optional: true
+            - name: AI_CONTENT_LABELING_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: AI_CONTENT_LABELING_ENABLED
+                  optional: true
+            - name: AI_LABEL_TEXT
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: AI_LABEL_TEXT
+                  optional: true
+            - name: AI_LABEL_PRODUCER
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: AI_LABEL_PRODUCER
+                  optional: true
+            - name: AI_LABEL_VIDEO_WATERMARK
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: AI_LABEL_VIDEO_WATERMARK
+                  optional: true
+            - name: MODERATION_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: MODERATION_ENABLED
+                  optional: true
+            - name: MODERATION_PROVIDER
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: MODERATION_PROVIDER
+                  optional: true
+            - name: MODERATION_BLOCKED_TERMS
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: MODERATION_BLOCKED_TERMS
+                  optional: true
+            - name: MODERATION_HTTP_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: MODERATION_HTTP_URL
+                  optional: true
+            - name: MODERATION_FAIL_CLOSED
+              valueFrom:
+                configMapKeyRef:
+                  name: openmotion-config
+                  key: MODERATION_FAIL_CLOSED
+                  optional: true
+            - name: PROVIDER_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openmotion-secrets
+                  key: PROVIDER_ENCRYPTION_KEY
+                  optional: true
+            - name: MODERATION_HTTP_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openmotion-secrets
+                  key: MODERATION_HTTP_TOKEN
+                  optional: true
           resources:
             requests:
               cpu: "500m"
