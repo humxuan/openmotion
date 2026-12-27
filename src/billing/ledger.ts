@@ -361,10 +361,14 @@ export class LedgerService {
         idempotencyKey: input.idempotencyKey,
       });
       const nextStatus = actual > charge ? 'restricted' : account.status;
-      const costMinor = Number(input.usageEvent?.providerCostMinor ?? 0);
+      // `spend_used_minor` is a bigint in cash minor units while provider costs are
+      // recorded per token/second (fractional minor). Accumulate conservatively with
+      // ceil so cost caps are never undercounted and the bigint column stays integral.
+      const rawCostMinor = Number(input.usageEvent?.providerCostMinor ?? 0);
+      const costMinor = Number.isFinite(rawCostMinor) && rawCostMinor > 0 ? Math.ceil(rawCostMinor) : 0;
       const spendReset = !account.spendPeriodStart || at.getTime() - account.spendPeriodStart.getTime() >= 24 * 60 * 60_000;
       const nextSpendUsed = costMinor > 0
-        ? (spendReset ? 0 : account.spendUsedMinor) + costMinor
+        ? Math.round((spendReset ? 0 : account.spendUsedMinor) + costMinor)
         : account.spendUsedMinor;
       const updatedAccount = await tx.updateAccount(input.workspaceId, {
         balance: balanceAfter,

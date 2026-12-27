@@ -294,6 +294,8 @@ test('agent runner ingests reference media before the first LLM turn and records
   // Billing hold is settled (held balance returns to 0, balance never goes negative).
   const account = await ledger.getAccount(WS);
   assert.equal(account.held, 0);
+  assert.ok(Number.isInteger(account.balance) && Number.isInteger(account.held));
+  assert.ok(Number.isInteger(account.spendUsedMinor), 'spend_used_minor must stay an integer minor-unit bigint');
   assert.ok(account.balance > 0 && account.balance < creditsToMicro(100));
   await billingStore.transaction(tx => ledger.verifyInvariants(tx, WS));
 });
